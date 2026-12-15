@@ -89,7 +89,7 @@ internal class DjMixerViewModel(
             }
             val player = if (isA) engine.deckA else engine.deckB
             val deadline = System.currentTimeMillis() + 20_000L
-            while (player.isPlaying && engine.capturedMonoPcm(isA).size < 11_025 && System.currentTimeMillis() < deadline) delay(250L)
+            while (engine.capturedMonoPcm(isA).size < 11_025 && System.currentTimeMillis() < deadline) delay(250L)
             val pcm = engine.capturedMonoPcm(isA)
             val fallback = withContext(Dispatchers.Default) { bpmLookup.estimateBpm(pcm) }
             if (fallback != null) mutableState.value = if (isA) mutableState.value.copy(bpmA = fallback) else mutableState.value.copy(bpmB = fallback)
@@ -149,6 +149,7 @@ internal class DjMixerViewModel(
 
     suspend fun loadPlaylistSongs(playlistId:String):List<SongItem> =
         databaseDao.playlistSongs(playlistId).first().map { it.toSongItem() }.also { mutableState.value=state.value.copy(selectedPlaylist=playlistId,playlistSongs=it) }
+    fun selectPlaylist(playlistId:String?) { mutableState.value=state.value.copy(selectedPlaylist=playlistId,playlistSongs=emptyList()) }
     fun queuePlaylist(playlistId:String) = viewModelScope.launch { addAllToQueue(loadPlaylistSongs(playlistId)) }
     fun addAllToQueue(songs:List<SongItem>) { mutableState.value=state.value.copy(queue=state.value.queue+songs) }
 }

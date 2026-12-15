@@ -33,19 +33,15 @@ internal class AutoMixController(private val engine:DualDeckEngine,private val s
                 while(isActive && enabled() && out.duration > 0L && out.duration-out.currentPosition > 22_000L) delay(200L)
                 if(!isActive || !enabled() || !hasNext()) break
                 preloadIncoming(incomingA)
+                delay(1_500L)
                 val source=incomingBpm(incomingA); val target=outgoingBpm(outgoingA)
-                if(source!=null&&target!=null) {
-                    if(incomingA) engine.syncBToA(target.toDouble(),source.toDouble())
-                    else engine.syncBToA(source.toDouble(),target.toDouble())
-                }
+                if(source!=null&&target!=null) engine.syncDeck(incomingA, source.toDouble(), target.toDouble())
                 inc.play()
                 val total=duration.seconds*1000L; var elapsed=0L; var swapped=false
                 while(isActive && enabled() && elapsed<total) {
                     val p=(elapsed.toFloat()/total).coerceIn(0f,1f)
                     val angle=p*(PI.toFloat()/2f)
-                    val aVol=if(outgoingA) cos(angle) else sin(angle)
-                    val bVol=if(outgoingA) sin(angle) else cos(angle)
-                    engine.setCrossfader(if(outgoingA) p*2f-1f else 1f-p*2f)
+                                        engine.setCrossfader(if(outgoingA) p*2f-1f else 1f-p*2f)
                     if(autoBassSwap && !swapped && p>=.5f) {
                         engine.setEq(outgoingA,low=-20f); engine.setEq(incomingA,low=0f); swapped=true
                     }
