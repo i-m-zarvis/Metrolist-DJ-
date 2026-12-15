@@ -32,8 +32,10 @@ internal class DjDeckAudioProcessor : BaseAudioProcessor() {
         fun reset() { z1 = 0.0; z2 = 0.0 }
     }
     private val controls = AtomicReference(Controls())
-    private val low = Biquad(); private val mid = Biquad(); private val high = Biquad()
-    private val filter = Biquad()
+    private val low = Array(2) { Biquad() }; private val mid = Array(2) { Biquad() }; private val high = Array(2) { Biquad() }
+    private val filter = Array(2) { Biquad() }
+    @Volatile var currentLevel: Float = 0f
+        private set
     private val waveformLock = Any()
     private val waveformData = FloatArray(96)
     private var waveformWrite = 0
@@ -57,7 +59,7 @@ internal class DjDeckAudioProcessor : BaseAudioProcessor() {
         rmsFrames = 0; rmsSquares = 0.0; rmsSamples = 0
         captured.fill(0f)
         synchronized(waveformLock) { waveformData.fill(0f); waveformWrite = 0; waveformCount = 0 }
-        low.reset(); mid.reset(); high.reset(); filter.reset()
+        low.forEach(Biquad::reset); mid.forEach(Biquad::reset); high.forEach(Biquad::reset); filter.forEach(Biquad::reset)
     }
     fun waveform(): FloatArray = synchronized(waveformLock) {
         FloatArray(96) { i -> waveformData[(waveformWrite + i) % 96] }
@@ -75,15 +77,16 @@ internal class DjDeckAudioProcessor : BaseAudioProcessor() {
 
     private fun configure(v: Controls) {
         val sr = max(1, sampleRate).toDouble()
-        low.c = shelf(100.0, v.lowDb.toDouble(), sr, true)
-        mid.c = peak(1000.0, v.midDb.toDouble(), sr)
-        high.c = shelf(8000.0, v.highDb.toDouble(), sr, false)
+        low.forEach { it.c = shelf(100.0, v.lowDb.toDouble(), sr, true) }
+        mid.forEach { it.c = peak(1000.0, v.midDb.toDouble(), sr) }
+        high.forEach { it.c = shelf(8000.0, v.highDb.toDouble(), sr, false) }
         val f = v.filter
-        filter.c = when {
+        val filterCoeff = when {
             kotlin.math.abs(f) < .03f -> Coeff(1.0,0.0,0.0,0.0,0.0)
             f < 0f -> lowPass(20_000.0 * (120.0/20_000.0).pow((-f).toDouble()), sr, 1.4)
             else -> highPass(40.0 * (10_000.0/40.0).pow(f.toDouble()), sr, 1.4)
         }
+        filter.forEach { it.c = filterCoeff }
         lastControls = v
     }
     private fun peak(freq: Double, db: Double, sr: Double): Coeff {
@@ -111,7 +114,8 @@ internal class DjDeckAudioProcessor : BaseAudioProcessor() {
         var sum=0.0; var frames=0
         for(i in 0 until n) {
             val raw=shorts.get(i).toDouble()/32768.0
-            var x=low.process(raw); x=mid.process(x); x=high.process(x); if(kotlin.math.abs(c.filter)>=.03f) x=filter.process(x)
+            val ch = if (channelCount == 2) i and 1 else 0
+            var x=low[ch].process(raw); x=mid[ch].process(x); x=high[ch].process(x); if(kotlin.math.abs(c.filter)>=.03f) x=filter[ch].process(x)
             val y=x.coerceIn(-1.0,1.0); out.putShort((y*32767.0).toInt().toShort())
             sum += y*y
             if(sampleRate>0) {
@@ -135,8 +139,10 @@ internal class DjDeckAudioProcessor : BaseAudioProcessor() {
             }
             frames++
         }
+        val instant = sqrt(sum / max(1, frames)).toFloat()
+        currentLevel = currentLevel * 0.78f + instant * 0.22f
         inputBuffer.position(inputBuffer.limit()); out.flip()
     }
-    override fun onFlush(streamMetadata: AudioProcessor.StreamMetadata) { low.reset(); mid.reset(); high.reset(); filter.reset() }
-    override fun onReset() { sampleRate=0; captured=FloatArray(0); captureCount=0; synchronized(waveformLock) { waveformData.fill(0f); waveformWrite=0; waveformCount=0 } }
+    override fun onFlush(streamMetadata: AudioProcessor.StreamMetadata) { low.forEach(Biquad::reset); mid.forEach(Biquad::reset); high.forEach(Biquad::reset); filter.forEach(Biquad::reset) }
+    override fun onReset() { sampleRate=0; captured=FloatArray(0); captureCount=0; currentLevel=0f; synchronized(waveformLock) { waveformData.fill(0f); waveformWrite=0; waveformCount=0 } }
 }

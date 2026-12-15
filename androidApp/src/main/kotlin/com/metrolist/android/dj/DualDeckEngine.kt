@@ -22,7 +22,7 @@ import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
 
-internal data class DeckState(val lowEq: Float = 0f, val midEq: Float = 0f, val highEq: Float = 0f, val filter: Float = 0f, val waveform: FloatArray = FloatArray(96))
+internal data class DeckState(val lowEq: Float = 0f, val midEq: Float = 0f, val highEq: Float = 0f, val filter: Float = 0f, val waveform: FloatArray = FloatArray(96), val level: Float = 0f, val activeLoopBeats: Int = 0, val hotCuesActive: List<Boolean> = listOf(false, false), val keyLock: Boolean = true)
 
 @OptIn(UnstableApi::class)
 internal class DualDeckEngine(
@@ -48,12 +48,23 @@ internal class DualDeckEngine(
     private var loopEndA = -1L
     private var loopStartB = -1L
     private var loopEndB = -1L
+    private var loopBeatsA = 0
+    private var loopBeatsB = 0
+    private var previewingA = false
+    private var previewingB = false
+    private var bendOffsetA = 0f
+    private var bendOffsetB = 0f
+    var keyLockA = true
+        private set
+    var keyLockB = true
+        private set
     var crossfader = 0f
         private set
     var tempoA = 1f
         private set
     var tempoB = 1f
         private set
+    fun effectiveBpm(isA: Boolean, detectedBpm: Float?): Double = (detectedBpm ?: 120f).toDouble() * (if (isA) tempoA else tempoB)
 
     init { setCrossfader(0f) }
 
@@ -115,13 +126,20 @@ internal class DualDeckEngine(
     fun deckState(isA: Boolean): DeckState {
         val processor = if (isA) processorA else processorB
         val c = processor.currentControls()
-        return DeckState(c.lowDb, c.midDb, c.highDb, c.filter, processor.waveform())
+        val cues = if (isA) hotCuesA else hotCuesB
+        return DeckState(c.lowDb, c.midDb, c.highDb, c.filter, processor.waveform(), processor.currentLevel, if (isA) loopBeatsA else loopBeatsB, cues.map { it >= 0L }, if (isA) keyLockA else keyLockB)
     }
     fun waveform(isA: Boolean): FloatArray = (if (isA) processorA else processorB).waveform()
     fun capturedMonoPcm(isA: Boolean): FloatArray = (if (isA) processorA else processorB).capturedMonoPcm()
 
     fun playA() = deckA.play()
     fun playB() = deckB.play()
+    fun togglePlayA() { if (deckA.isPlaying) deckA.pause() else deckA.play() }
+    fun togglePlayB() { if (deckB.isPlaying) deckB.pause() else deckB.play() }
+    fun setKeyLock(isA: Boolean, enabled: Boolean) { if (isA) keyLockA = enabled else keyLockB = enabled; applyPlaybackParameters(isA) }
+    private fun applyPlaybackParameters(isA: Boolean) { val speed = ((if (isA) tempoA else tempoB) + (if (isA) bendOffsetA else bendOffsetB)).coerceIn(.80f, 1.20f); val locked = if (isA) keyLockA else keyLockB; (if (isA) deckA else deckB).setPlaybackParameters(PlaybackParameters(speed, if (locked) 1f else speed)) }
+    fun previewCueStart(isA: Boolean) { val player = if (isA) deckA else deckB; val cue = if (isA) cueA else cueB; val wasPlaying = player.isPlaying; player.seekTo(cue); if (wasPlaying) player.pause() else { if (isA) previewingA = true else previewingB = true; player.play() } }
+    fun previewCueRelease(isA: Boolean) { val player = if (isA) deckA else deckB; val previewing = if (isA) previewingA else previewingB; if (previewing) { player.pause(); player.seekTo(if (isA) cueA else cueB); if (isA) previewingA = false else previewingB = false } }
     fun pauseA() = deckA.pause()
     fun pauseB() = deckB.pause()
 
@@ -141,15 +159,15 @@ internal class DualDeckEngine(
     fun setCutCurve(enabled: Boolean) { cutCurve = enabled; setCrossfader(crossfader) }
     fun seekA(position: Long) = deckA.seekTo(position.coerceAtLeast(0L))
     fun seekB(position: Long) = deckB.seekTo(position.coerceAtLeast(0L))
-    fun bendA(delta: Float) = setTempoA(tempoA + delta)
-    fun bendB(delta: Float) = setTempoB(tempoB + delta)
+    fun bendA(delta: Float) { bendOffsetA = if (delta == 0f) 0f else (bendOffsetA + delta).coerceIn(-.2f,.2f); applyPlaybackParameters(true) }
+    fun bendB(delta: Float) { bendOffsetB = if (delta == 0f) 0f else (bendOffsetB + delta).coerceIn(-.2f,.2f); applyPlaybackParameters(false) }
     fun setTempoA(value: Float) {
         tempoA = value.coerceIn(0.80f, 1.20f)
-        deckA.setPlaybackParameters(PlaybackParameters(tempoA, 1f))
+        applyPlaybackParameters(true)
     }
     fun setTempoB(value: Float) {
         tempoB = value.coerceIn(0.80f, 1.20f)
-        deckB.setPlaybackParameters(PlaybackParameters(tempoB, 1f))
+        applyPlaybackParameters(false)
     }
     fun setCueA() { cueA = deckA.currentPosition.coerceAtLeast(0L) }
     fun setCueB() { cueB = deckB.currentPosition.coerceAtLeast(0L) }
@@ -165,11 +183,11 @@ internal class DualDeckEngine(
     fun clearHotCue(isA: Boolean, pad: Int) { (if (isA) hotCuesA else hotCuesB)[pad] = -1L }
     fun toggleLoop(isA: Boolean, bpm: Double, beats: Int) {
         val player = if (isA) deckA else deckB
-        if (isA && loopStartA >= 0L) { loopStartA = -1L; loopEndA = -1L; return }
-        if (!isA && loopStartB >= 0L) { loopStartB = -1L; loopEndB = -1L; return }
+        if (isA && loopStartA >= 0L) { loopStartA = -1L; loopEndA = -1L; loopBeatsA = 0; return }
+        if (!isA && loopStartB >= 0L) { loopStartB = -1L; loopEndB = -1L; loopBeatsB = 0; return }
         val start = player.currentPosition.coerceAtLeast(0L)
         val end = start + (60_000.0 / bpm.coerceIn(60.0, 200.0) * beats).toLong()
-        if (isA) { loopStartA = start; loopEndA = end } else { loopStartB = start; loopEndB = end }
+        if (isA) { loopStartA = start; loopEndA = end; loopBeatsA = beats } else { loopStartB = start; loopEndB = end; loopBeatsB = beats }
     }
     fun tickLoops() {
         if (loopStartA >= 0L && deckA.currentPosition >= loopEndA) deckA.seekTo(loopStartA)
@@ -184,7 +202,7 @@ internal class DualDeckEngine(
         processorA.resetCapture(); processorB.resetCapture()
         cueA = 0L; cueB = 0L
         hotCuesA.fill(-1L); hotCuesB.fill(-1L)
-        loopStartA = -1L; loopEndA = -1L; loopStartB = -1L; loopEndB = -1L
+        loopStartA = -1L; loopEndA = -1L; loopStartB = -1L; loopEndB = -1L; loopBeatsA = 0; loopBeatsB = 0
         setTempoA(1f); setTempoB(1f); setCrossfader(0f)
     }
 
