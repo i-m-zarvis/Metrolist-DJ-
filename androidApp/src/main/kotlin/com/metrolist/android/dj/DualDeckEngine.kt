@@ -8,6 +8,7 @@ import androidx.media3.exoplayer.ExoPlayer
 import com.metrolist.innertubex.extraction.AudioQuality
 import com.metrolist.innertubex.extraction.ContentHints
 import com.metrolist.shared.model.SongItem
+import com.metrolist.shared.playback.SeekableMediaSource
 import com.metrolist.shared.youtube.playback.PlaybackResource
 import com.metrolist.shared.youtube.playback.StreamResolver
 import kotlinx.coroutines.Dispatchers
@@ -26,6 +27,8 @@ internal class DualDeckEngine(
     val deckB: ExoPlayer = createDeck(false)
     private var resourceA: PlaybackResource? = null
     private var resourceB: PlaybackResource? = null
+    private val sourcesA = mutableListOf<SeekableMediaSource>()
+    private val sourcesB = mutableListOf<SeekableMediaSource>()
     private var cueA = 0L
     private var cueB = 0L
     var crossfader = 0f
@@ -48,7 +51,12 @@ internal class DualDeckEngine(
         val resource = withContext(Dispatchers.IO) {
             resolver.resolve(song.id, ContentHints(), AudioQuality.AUTO, song)
         }
-        val source = sources.createSabrMediaSource(resource)
+        val openedSources = if (isA) sourcesA else sourcesB
+        withContext(Dispatchers.Main.immediate) {
+            openedSources.forEach { runCatching { it.close() } }
+            openedSources.clear()
+        }
+        val source = sources.createSabrMediaSource(resource, onSourceOpened = { openedSources += it })
         withContext(Dispatchers.Main.immediate) {
             player.stop()
             player.clearMediaItems()
@@ -96,6 +104,10 @@ internal class DualDeckEngine(
     fun close() {
         deckA.release()
         deckB.release()
+        sourcesA.forEach { runCatching { it.close() } }
+        sourcesB.forEach { runCatching { it.close() } }
+        sourcesA.clear()
+        sourcesB.clear()
         resourceA = null
         resourceB = null
     }
