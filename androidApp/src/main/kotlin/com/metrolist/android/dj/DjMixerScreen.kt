@@ -4,6 +4,7 @@ import android.content.pm.ActivityInfo
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -62,7 +63,7 @@ internal fun DjMixerScreen(onClose:()->Unit,viewModel:DjMixerViewModel=koinViewM
     var panel by remember { mutableStateOf(DjPanelTab.MIX) }
     BoxWithConstraints(Modifier.fillMaxSize().background(Chassis).systemBarsPadding().padding(10.dp)) {
         val tablet=maxWidth>=600.dp
-        Column(Modifier.fillMaxSize().then(if(tablet) Modifier else Modifier.verticalScroll(rememberScrollState())),verticalArrangement=Arrangement.spacedBy(10.dp)) {
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(10.dp)) {
             if (tablet) {
                 Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.SpaceBetween) {
                     Column { Text("DJ CONSOLE",color=Cyan,fontSize=20.sp,fontWeight=FontWeight.Black); Text("DUAL DECK PERFORMANCE SYSTEM",color=Color.LightGray,fontSize=9.sp) }
@@ -188,7 +189,7 @@ internal fun DjMixerScreen(onClose:()->Unit,viewModel:DjMixerViewModel=koinViewM
         Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(3.dp)) {
             listOf(DjEffectType.ECHO,DjEffectType.REVERB,DjEffectType.FLANGER,DjEffectType.BEAT_ROLL,DjEffectType.GATE,DjEffectType.BITCRUSH).forEach { type ->
                 val active = ds.fxType == type
-                TextButton(onClick={if(active)vm.clearFx(isA) else vm.setFxType(isA,type)},modifier=Modifier.weight(1f).clip(RoundedCornerShape(7.dp)).background(if(active)accent.copy(.24f) else Color(0xFF090D14)),contentPadding=PaddingValues(horizontal=2.dp,vertical=3.dp)) {
+                Box(Modifier.weight(1f).clip(RoundedCornerShape(7.dp)).background(if(active)accent.copy(.24f) else Color(0xFF090D14)).clickable { if(active)vm.clearFx(isA) else vm.setFxType(isA,type) }.padding(vertical=7.dp,horizontal=2.dp),contentAlignment=Alignment.Center) {
                     Text(type.label,color=if(active)accent else Color.LightGray,fontSize=8.sp,fontWeight=FontWeight.Bold,maxLines=1)
                 }
             }
@@ -196,14 +197,14 @@ internal fun DjMixerScreen(onClose:()->Unit,viewModel:DjMixerViewModel=koinViewM
         Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(3.dp)) {
             BeatDivision.entries.forEach { division ->
                 val active = ds.beatDivision == division
-                TextButton(onClick={vm.setFxBeatDivision(isA,division)},modifier=Modifier.weight(1f).clip(RoundedCornerShape(6.dp)).background(if(active)accent.copy(.2f) else Color(0xFF090D14)),contentPadding=PaddingValues(horizontal=1.dp,vertical=2.dp)) {
+                Box(Modifier.weight(1f).clip(RoundedCornerShape(7.dp)).background(if(active)accent.copy(.2f) else Color(0xFF090D14)).clickable { vm.setFxBeatDivision(isA,division) }.padding(vertical=7.dp,horizontal=2.dp),contentAlignment=Alignment.Center) {
                     Text(division.label,color=if(active)accent else Color.LightGray,fontSize=9.sp)
                 }
             }
-            TextButton(onClick={
+            Box(Modifier.weight(1f).clip(RoundedCornerShape(7.dp)).background(if(latch)accent.copy(.24f) else Color(0xFF090D14)).clickable {
                 latch = !latch
                 if (!latch) vm.setFxPad(isA,ds.fxParam,0f)
-            },modifier=Modifier.clip(RoundedCornerShape(6.dp)).background(if(latch)accent.copy(.24f) else Color(0xFF090D14)),contentPadding=PaddingValues(horizontal=5.dp,vertical=2.dp)) {
+            }.padding(vertical=7.dp,horizontal=2.dp),contentAlignment=Alignment.Center) {
                 Text(if(latch)"LATCH" else "HOLD",color=if(latch)accent else Color.LightGray,fontSize=9.sp,fontWeight=FontWeight.Bold)
             }
         }
@@ -211,10 +212,12 @@ internal fun DjMixerScreen(onClose:()->Unit,viewModel:DjMixerViewModel=koinViewM
             Canvas(Modifier.fillMaxSize().pointerInput(isA) {
                 awaitEachGesture {
                     val down = awaitFirstDown()
+                    var lastX = (down.position.x / size.width).coerceIn(0f, 1f)
                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                     if (currentType == DjEffectType.NONE) setType(DjEffectType.ECHO)
                     fun applyPoint(point: Offset) {
-                        setPad((point.x / size.width).coerceIn(0f,1f),(1f-point.y/size.height).coerceIn(0f,1f))
+                        lastX = (point.x / size.width).coerceIn(0f, 1f)
+                        setPad(lastX,(1f-point.y/size.height).coerceIn(0f,1f))
                     }
                     applyPoint(down.position)
                     while (true) {
@@ -224,7 +227,7 @@ internal fun DjMixerScreen(onClose:()->Unit,viewModel:DjMixerViewModel=koinViewM
                         change.consume()
                         if (!change.pressed) break
                     }
-                    if (!currentLatch) vm.setFxPad(isA,currentParam,0f)
+                    if (!currentLatch) vm.setFxPad(isA,lastX,0f)
                 }
             }) {
                 val grid=Color(0xFF263241)
@@ -309,8 +312,10 @@ internal fun DjMixerScreen(onClose:()->Unit,viewModel:DjMixerViewModel=koinViewM
         if(panel==DjPanelTab.AUTO_MIX) {
             Divider(color=Color(0xFF303B4A))
             Text("AUTO-MIX",color=Green,fontWeight=FontWeight.Black)
-            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(4.dp)) {
+            Row(Modifier.fillMaxWidth()) {
                 Pill(if(s.autoMixEnabled)"AUTO-MIX ON" else "AUTO-MIX OFF",s.autoMixEnabled,{vm.toggleAutoMix()})
+            }
+            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(4.dp)) {
                 AutoMixDuration.entries.forEach { d -> Pill("${d.seconds}s",s.autoMixDuration==d,{vm.setAutoMixDuration(d)}) }
             }
             Pill("BASS SWAP",s.autoBassSwap,{vm.toggleAutoBassSwap()})
