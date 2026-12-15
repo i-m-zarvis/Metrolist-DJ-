@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Slider
@@ -53,6 +54,7 @@ private val Cyan = Color(0xFF00E5FF)
 private val Coral = Color(0xFFFF7043)
 private val Green = Color(0xFF00E676)
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun DjMixerScreen(onClose: () -> Unit, viewModel: DjMixerViewModel = koinViewModel()) {
     val state by viewModel.state.collectAsState()
@@ -156,7 +158,7 @@ private fun JogWheel(accent: Color, playing: Boolean, progress: Float, modifier:
         detectDragGestures(onDrag = { change, drag ->
             val edge = change.position.y < size.height * .18f || change.position.y > size.height * .82f
             if (edge) onBend(drag.x / size.width * .035f)
-            else if (duration > 0L) onScratch((position + drag.x / size.width * duration * .10f).toLong().coerceIn(0L, duration))
+            else if (duration > 0L) onScratch((position + drag.x / size.width * duration.toFloat() * .10f).toLong().coerceIn(0L, duration))
         }, onDragEnd = { onBend(0f) })
     }) {
         val r = size.minDimension / 2f
