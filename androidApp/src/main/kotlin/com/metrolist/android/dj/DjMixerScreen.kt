@@ -43,13 +43,25 @@ internal fun DjMixerScreen(onClose:()->Unit,viewModel:DjMixerViewModel=koinViewM
     BoxWithConstraints(Modifier.fillMaxSize().background(Chassis).systemBarsPadding().padding(10.dp)) {
         val tablet=maxWidth>=600.dp
         Column(Modifier.fillMaxSize().then(if(tablet) Modifier else Modifier.verticalScroll(rememberScrollState())),verticalArrangement=Arrangement.spacedBy(10.dp)) {
-            Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.SpaceBetween) {
-                Column { Text("DJ CONSOLE",color=Cyan,fontSize=20.sp,fontWeight=FontWeight.Black); Text("DUAL DECK PERFORMANCE SYSTEM",color=Color.LightGray,fontSize=9.sp) }
-                Row(verticalAlignment=Alignment.CenterVertically) {
-                    MasterVu(s.deckAState.level,s.deckBState.level,Modifier.width(64.dp).height(28.dp))
+            if (tablet) {
+                Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.SpaceBetween) {
+                    Column { Text("DJ CONSOLE",color=Cyan,fontSize=20.sp,fontWeight=FontWeight.Black); Text("DUAL DECK PERFORMANCE SYSTEM",color=Color.LightGray,fontSize=9.sp) }
+                    Row(verticalAlignment=Alignment.CenterVertically) {
+                        MasterVu(s.deckAState.level,s.deckBState.level,Modifier.width(64.dp).height(28.dp))
+                        TextButton(onClick={crate=true}) { Text("SEARCH / CRATE · ${s.queue.size}") }
+                        TextButton(onClick=viewModel::stopDecks) { Text("STOP DECKS",color=Coral) }
+                        TextButton(onClick=onClose) { Text("MINIMIZE") }
+                    }
+                }
+            } else {
+                Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.SpaceBetween) {
+                    Text("DJ CONSOLE",color=Cyan,fontSize=18.sp,fontWeight=FontWeight.Black)
+                    MasterVu(s.deckAState.level,s.deckBState.level,Modifier.width(64.dp).height(26.dp))
+                    TextButton(onClick=onClose) { Text("MINIMIZE") }
+                }
+                Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.SpaceBetween) {
                     TextButton(onClick={crate=true}) { Text("SEARCH / CRATE · ${s.queue.size}") }
                     TextButton(onClick=viewModel::stopDecks) { Text("STOP DECKS",color=Coral) }
-                    TextButton(onClick=onClose) { Text("MINIMIZE") }
                 }
             }
             Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(6.dp)) {
@@ -109,7 +121,8 @@ internal fun DjMixerScreen(onClose:()->Unit,viewModel:DjMixerViewModel=koinViewM
             Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceEvenly) {
                 listOf("HIGH","MID","LOW","FILTER").forEach { name ->
                     val value=when(name){"HIGH"->ds.highEq;"MID"->ds.midEq;"LOW"->ds.lowEq;else->ds.filter}
-                    RotaryKnob(name,value,accent,Modifier.size(62.dp)) { v -> when(name){"HIGH"->vm.setHighEq(isA,v);"MID"->vm.setMidEq(isA,v);"LOW"->vm.setLowEq(isA,v);else->vm.setFilter(isA,v)} }
+                    val range=when(name){"LOW"->-24f..6f;"MID","HIGH"->-18f..6f;else->-1f..1f}
+                    RotaryKnob(name,value,accent,Modifier.size(62.dp),range.start,range.endInclusive) { v -> when(name){"HIGH"->vm.setHighEq(isA,v);"MID"->vm.setMidEq(isA,v);"LOW"->vm.setLowEq(isA,v);else->vm.setFilter(isA,v)} }
                 }
             }
             Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(6.dp),verticalAlignment=Alignment.CenterVertically) {
@@ -133,9 +146,11 @@ internal fun DjMixerScreen(onClose:()->Unit,viewModel:DjMixerViewModel=koinViewM
 @Composable private fun JogWheel(accent:Color,playing:Boolean,tempo:Float,modifier:Modifier,onBend:(Float)->Unit,onEnd:()->Unit,onScratch:(Long)->Unit,duration:Long,position:Long) {
     var rotation by remember { mutableFloatStateOf(0f) }
     LaunchedEffect(playing,tempo) { var last=0L; while(isActive){ withFrameNanos { now -> if(last!=0L && playing) rotation=(rotation+(now-last)/1_000_000_000f*200f*tempo)%360f; last=now } } }
-    Canvas(modifier.pointerInput(duration,position){detectDragGestures(onDrag={change,drag->
+    val curDuration by rememberUpdatedState(duration)
+    val curPosition by rememberUpdatedState(position)
+    Canvas(modifier.pointerInput(Unit){detectDragGestures(onDrag={change,drag->
         val edge=(change.position-Offset(size.width/2f,size.height/2f)).let{it.getDistance()>minOf(size.width,size.height)*.38f}
-        if(edge)onBend(drag.x/size.width*.035f) else if(duration>0)onScratch((position+drag.x/size.width*duration*.1f).toLong().coerceIn(0L,duration))
+        if(edge)onBend(drag.x/size.width*.035f) else if(curDuration>0)onScratch((curPosition+drag.x/size.width*curDuration*.1f).toLong().coerceIn(0L,curDuration))
     },onDragEnd=onEnd,onDragCancel=onEnd)}) {
         val r=size.minDimension/2; val c=Offset(size.width/2,size.height/2)
         drawCircle(Color(0xFF030508),r); drawCircle(Color(0xFF242B36),r*.91f)
@@ -152,22 +167,31 @@ internal fun DjMixerScreen(onClose:()->Unit,viewModel:DjMixerViewModel=koinViewM
     }
 }
 
-@Composable private fun RotaryKnob(label:String,value:Float,accent:Color,modifier:Modifier,onChange:(Float)->Unit) {
+@Composable private fun RotaryKnob(label:String,value:Float,accent:Color,modifier:Modifier,minValue:Float,maxValue:Float,onChange:(Float)->Unit) {
     val h=LocalHapticFeedback.current
-    Canvas(modifier.pointerInput(value){detectTapGestures(onDoubleTap={onChange(0f);h.performHapticFeedback(HapticFeedbackType.TextHandleMove)})}.pointerInput(Unit){detectDragGestures{change,drag->onChange((value-drag.y/150f).coerceIn(-1f,1f))}}){
-        val r=size.minDimension*.38f;val c=Offset(size.width/2,size.height*.43f)
-        drawCircle(Color(0xFF070B12),r);drawCircle(Color(0xFF303B4A),r,style=Stroke(3.dp.toPx()))
-        drawArc(accent,-225f,270f,false,topLeft=Offset(c.x-r,c.y-r),size=androidx.compose.ui.geometry.Size(r*2,r*2),style=Stroke(3.dp.toPx(),cap=StrokeCap.Round))
-        val angle=(-225f+(value+1f)*135f)*PI.toFloat()/180f
-        drawLine(Color.White,c,Offset(c.x+cos(angle)*r*.75f,c.y+sin(angle)*r*.75f),2.dp.toPx(),StrokeCap.Round)
+    val currentVal by rememberUpdatedState(value)
+    val normalized=(((value-minValue)/(maxValue-minValue))*2f-1f).coerceIn(-1f,1f)
+    val valueLabel=if(label=="FILTER"){if(kotlin.math.abs(value)<0.03f)"OFF" else "${(value*100).toInt()}%"} else "${value.toInt()}dB"
+    Column(modifier,horizontalAlignment=Alignment.CenterHorizontally) {
+        Canvas(Modifier.weight(1f).fillMaxWidth()
+            .pointerInput(Unit){detectTapGestures(onDoubleTap={onChange(0f.coerceIn(minValue,maxValue));h.performHapticFeedback(HapticFeedbackType.TextHandleMove)})}
+            .pointerInput(Unit){detectDragGestures{_,drag->onChange((currentVal-drag.y/150f*(maxValue-minValue)).coerceIn(minValue,maxValue))}}) {
+            val r=size.minDimension*.38f; val c=Offset(size.width/2f,size.height*.43f)
+            drawCircle(Color(0xFF070B12),r); drawCircle(Color(0xFF303B4A),r,style=Stroke(3.dp.toPx()))
+            drawArc(accent,-225f,270f,false,topLeft=Offset(c.x-r,c.y-r),size=androidx.compose.ui.geometry.Size(r*2,r*2),style=Stroke(3.dp.toPx(),cap=StrokeCap.Round))
+            val angle=(-90f+normalized*135f)*PI.toFloat()/180f
+            drawLine(Color.White,c,Offset(c.x+cos(angle)*r*.75f,c.y+sin(angle)*r*.75f),2.dp.toPx(),StrokeCap.Round)
+        }
+        Text(label,color=Color.LightGray,fontSize=9.sp,fontWeight=FontWeight.Bold)
+        Text(valueLabel,color=accent,fontSize=9.sp)
     }
-    Column(modifier, horizontalAlignment=Alignment.CenterHorizontally) { Spacer(Modifier.height(0.dp)); Text(label,color=Color.LightGray,fontSize=9.sp,fontWeight=FontWeight.Bold); Text("${value.toInt()} ",color=accent,fontSize=9.sp) }
 }
 
 @Composable private fun MixerSurface(s:DjMixerState,vm:DjMixerViewModel) {
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Plate).padding(10.dp),verticalArrangement=Arrangement.spacedBy(6.dp)) {
         Text("MASTER MIXER",color=Green,fontWeight=FontWeight.Black); Text("CROSSFADER · A  |  B",color=Color.LightGray,fontSize=10.sp)
-        Slider(value=s.crossfader,onValueChange=vm::setCrossfader,valueRange=-1f..1f)
+        val haptic=LocalHapticFeedback.current
+        Slider(value=s.crossfader,onValueChange={v->vm.setCrossfader(v);if(kotlin.math.abs(v)<0.025f)haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)},valueRange=-1f..1f)
         Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically){Text("BLEND");Switch(checked=s.cutCurve,onCheckedChange=vm::setCutCurve);Text("CUT")}
     }
 }

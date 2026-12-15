@@ -94,6 +94,11 @@ internal class DualDeckEngine(
             resolver.resolve(song.id, ContentHints(), AudioQuality.AUTO, song)
         }
         val openedSources = if (isA) sourcesA else sourcesB
+        if (isA) {
+            cueA=0L; hotCuesA.fill(-1L); loopStartA=-1L; loopEndA=-1L; loopBeatsA=0; bendOffsetA=0f; setTempoA(1f); previewingA=false
+        } else {
+            cueB=0L; hotCuesB.fill(-1L); loopStartB=-1L; loopEndB=-1L; loopBeatsB=0; bendOffsetB=0f; setTempoB(1f); previewingB=false
+        }
         (if (isA) processorA else processorB).resetCapture()
         withContext(Dispatchers.Main.immediate) {
             openedSources.forEach { runCatching { it.close() } }
@@ -127,7 +132,8 @@ internal class DualDeckEngine(
         val processor = if (isA) processorA else processorB
         val c = processor.currentControls()
         val cues = if (isA) hotCuesA else hotCuesB
-        return DeckState(c.lowDb, c.midDb, c.highDb, c.filter, processor.waveform(), processor.currentLevel, if (isA) loopBeatsA else loopBeatsB, cues.map { it >= 0L }, if (isA) keyLockA else keyLockB)
+        val player = if (isA) deckA else deckB
+        return DeckState(c.lowDb, c.midDb, c.highDb, c.filter, processor.waveform(), if (player.isPlaying) processor.currentLevel else 0f, if (isA) loopBeatsA else loopBeatsB, cues.map { it >= 0L }, if (isA) keyLockA else keyLockB)
     }
     fun waveform(isA: Boolean): FloatArray = (if (isA) processorA else processorB).waveform()
     fun capturedMonoPcm(isA: Boolean): FloatArray = (if (isA) processorA else processorB).capturedMonoPcm()
@@ -216,12 +222,22 @@ internal class DualDeckEngine(
         return true
     }
 
-    fun syncDeck(isA: Boolean, sourceBpm: Double, targetBpm: Double) {
-        if (sourceBpm <= 0.0 || targetBpm <= 0.0) return
-        var ratio = targetBpm / sourceBpm
-        while (ratio < 0.8) ratio *= 2.0
-        while (ratio > 1.2) ratio /= 2.0
-        if (isA) setTempoA(ratio.toFloat()) else setTempoB(ratio.toFloat())
+    fun syncDeck(isA:Boolean,sourceBpm:Double,targetBpm:Double) {
+        if(sourceBpm<=0.0 || targetBpm<=0.0) return
+        var ratio=targetBpm/sourceBpm
+        while(ratio<0.5) ratio*=2.0
+        while(ratio>2.0) ratio/=2.0
+        val tempo=ratio.coerceIn(0.80,1.20).toFloat()
+        if(isA)setTempoA(tempo) else setTempoB(tempo)
+    }
+    fun autoSyncDeck(isA:Boolean,sourceBpm:Double,targetBpm:Double):Boolean {
+        if(sourceBpm<=0.0 || targetBpm<=0.0) return false
+        var ratio=targetBpm/sourceBpm
+        while(ratio<0.5) ratio*=2.0
+        while(ratio>2.0) ratio/=2.0
+        if(ratio !in 0.85..1.15) return false
+        if(isA)setTempoA(ratio.toFloat()) else setTempoB(ratio.toFloat())
+        return true
     }
 
     fun syncBToA(sourceBpm: Double, targetBpm: Double) {

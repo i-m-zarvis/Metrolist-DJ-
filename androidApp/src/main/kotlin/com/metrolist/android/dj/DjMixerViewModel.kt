@@ -42,6 +42,7 @@ internal class DjMixerViewModel(
     private var tappedBpm: Double? = null
     private var lookupA: Job? = null
     private var lookupB: Job? = null
+    private var searchJob: Job? = null
 
     init {
         mutableState.value = mutableState.value.copy(queue = DjMixerSession.pendingQueue.toList())
@@ -112,7 +113,11 @@ internal class DjMixerViewModel(
     fun previewCueStart(isA:Boolean) = engine.previewCueStart(isA); fun previewCueRelease(isA:Boolean) = engine.previewCueRelease(isA)
     fun cueA() = engine.triggerCueA(); fun cueB() = engine.triggerCueB(); fun setCueA() = engine.setCueA(); fun setCueB() = engine.setCueB()
     fun tapBpm(isA:Boolean) { tapTempo.tap()?.let { tappedBpm=it; mutableState.value=if(isA)state.value.copy(bpmA=it.toFloat()) else state.value.copy(bpmB=it.toFloat()); if(isA && state.value.bpmB!=null)engine.syncDeck(false,state.value.bpmB!!.toDouble(),it) else if(!isA && state.value.bpmA!=null)engine.syncDeck(true,state.value.bpmA!!.toDouble(),it) } }
-    fun syncDeck(isA:Boolean) { val a=state.value.bpmA; val b=state.value.bpmB; if(a!=null&&b!=null) engine.syncDeck(!isA, if(isA)b.toDouble() else a.toDouble(), if(isA)a.toDouble() else b.toDouble()) }
+    fun syncDeck(isA:Boolean) {
+        val myBaseBpm = if (isA) state.value.bpmA else state.value.bpmB
+        val otherBaseBpm = if (isA) state.value.bpmB else state.value.bpmA
+        if (myBaseBpm != null && otherBaseBpm != null) engine.syncDeck(isA, myBaseBpm.toDouble(), engine.effectiveBpm(!isA, otherBaseBpm))
+    }
     fun nudgeBpm(isA:Boolean,delta:Float) { if(isA)engine.bendA(delta) else engine.bendB(delta) }
     fun toggleKeyLock(isA:Boolean) { engine.setKeyLock(isA, !(if(isA)state.value.deckAState.keyLock else state.value.deckBState.keyLock)) }
     fun setEq(isA:Boolean,low:Float?=null,mid:Float?=null,high:Float?=null)=engine.setEq(isA,low,mid,high)
@@ -122,14 +127,21 @@ internal class DjMixerViewModel(
     fun setAutoMixDuration(duration:AutoMixDuration) { mutableState.value=mutableState.value.copy(autoMixDuration=duration); if(state.value.autoMixEnabled)setAutoMix(true,duration) }
     fun toggleAutoBassSwap() { autoMix.autoBassSwap=!autoMix.autoBassSwap; mutableState.value=mutableState.value.copy(autoBassSwap=autoMix.autoBassSwap) }
     private fun setAutoMix(enabled:Boolean,duration:AutoMixDuration=state.value.autoMixDuration) {
+        mutableState.value = state.value.copy(autoMixEnabled = enabled, autoMixDuration = duration)
         if(enabled) autoMix.start(
             duration,
             preloadIncoming = { incomingA ->
-                val next=state.value.queue.firstOrNull() ?: return@start
-                if(incomingA) { engine.loadDeckA(next); mutableState.value=state.value.copy(deckASong=next) }
-                else { engine.loadDeckB(next); mutableState.value=state.value.copy(deckBSong=next) }
-                if(incomingA) engine.playA() else engine.playB()
-                startBpmLookup(next,incomingA).join()
+                val next = state.value.queue.firstOrNull() ?: return@start
+                if (incomingA) {
+                    engine.loadDeckA(next, autoplay = false)
+                    mutableState.value = state.value.copy(deckASong = next, bpmA = null)
+                } else {
+                    engine.loadDeckB(next, autoplay = false)
+                    mutableState.value = state.value.copy(deckBSong = next, bpmB = null)
+                }
+                val artist = next.artists.joinToString(", ") { it.name }
+                val remoteBpm = bpmLookup.lookupRemote(next.id, artist, next.title)
+                if (remoteBpm != null) mutableState.value = if (incomingA) state.value.copy(bpmA = remoteBpm) else state.value.copy(bpmB = remoteBpm)
             },
             outgoingBpm = { isA -> if(isA)state.value.bpmA else state.value.bpmB },
             incomingBpm = { isA -> if(isA)state.value.bpmA else state.value.bpmB },
@@ -137,15 +149,20 @@ internal class DjMixerViewModel(
             consumeNext = { mutableState.value=state.value.copy(queue=state.value.queue.drop(1)) },
             enabled = { state.value.autoMixEnabled },
         ) else autoMix.stop()
-        mutableState.value=state.value.copy(autoMixEnabled=enabled,autoMixDuration=duration)
     }
 
-    fun searchSongs(query:String) = viewModelScope.launch {
-        if(query.isBlank()) { mutableState.value=state.value.copy(searchResults=emptyList()); return@launch }
-        mutableState.value=state.value.copy(isSearching=true,error=null)
-        runCatching { withContext(Dispatchers.IO) { GlobalYouTubeRepository.instance.searchFiltered(query=query,filter=SearchFilter.SONG).items.filterIsInstance<SongItem>() } }
-            .onSuccess { mutableState.value=state.value.copy(searchResults=it,isSearching=false) }
-            .onFailure { mutableState.value=state.value.copy(isSearching=false,error=it.message ?: "Search failed") }
+    fun searchSongs(query:String) {
+        searchJob?.cancel()
+        searchJob = viewModelScope.launch {
+            if (query.isBlank()) { mutableState.value=state.value.copy(searchResults=emptyList(),isSearching=false); return@launch }
+            mutableState.value=state.value.copy(isSearching=true,error=null)
+            delay(300L)
+            try {
+                val results=withContext(Dispatchers.IO) { GlobalYouTubeRepository.instance.searchFiltered(query=query,filter=SearchFilter.SONG).items.filterIsInstance<SongItem>() }
+                mutableState.value=state.value.copy(searchResults=results,isSearching=false)
+            } catch (cancelled:kotlinx.coroutines.CancellationException) { throw cancelled }
+            catch (error:Throwable) { mutableState.value=state.value.copy(isSearching=false,error=error.message ?: "Search failed") }
+        }
     }
 
     suspend fun loadPlaylistSongs(playlistId:String):List<SongItem> =
