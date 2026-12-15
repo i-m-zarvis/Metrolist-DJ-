@@ -173,7 +173,10 @@ internal class DjMixerViewModel(
                 }
                 val artist = next.artists.joinToString(", ") { it.name }
                 val remoteBpm = bpmLookup.lookupRemote(next.id, artist, next.title)
-                if (remoteBpm != null) mutableState.value = if (incomingA) state.value.copy(bpmA = remoteBpm) else state.value.copy(bpmB = remoteBpm)
+                if (remoteBpm != null) {
+                    mutableState.value = if (incomingA) state.value.copy(bpmA = remoteBpm) else state.value.copy(bpmB = remoteBpm)
+                    refreshEffectiveBpm(incomingA, remoteBpm)
+                }
             },
             outgoingBpm = { isA -> if(isA)state.value.bpmA else state.value.bpmB },
             incomingBpm = { isA -> if(isA)state.value.bpmA else state.value.bpmB },
