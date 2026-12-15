@@ -44,6 +44,10 @@ internal class DjMixerViewModel(
     private var lookupB: Job? = null
     private var searchJob: Job? = null
 
+    private fun refreshEffectiveBpm(isA: Boolean, bpm: Float? = if (isA) state.value.bpmA else state.value.bpmB) {
+        engine.updateEffectiveBpm(isA, bpm ?: 120f)
+    }
+
     init {
         mutableState.value = mutableState.value.copy(queue = DjMixerSession.pendingQueue.toList())
         viewModelScope.launch {
@@ -58,6 +62,8 @@ internal class DjMixerViewModel(
                 val pending = synchronized(DjMixerSession.pendingQueue) { DjMixerSession.pendingQueue.toList().also { DjMixerSession.pendingQueue.clear() } }
                 if (pending.isNotEmpty()) mutableState.value = mutableState.value.copy(queue = mutableState.value.queue + pending)
                 engine.tickLoops()
+                refreshEffectiveBpm(true)
+                refreshEffectiveBpm(false)
                 mutableState.value = mutableState.value.copy(
                     positionA = engine.deckA.currentPosition.coerceAtLeast(0L), positionB = engine.deckB.currentPosition.coerceAtLeast(0L),
                     durationA = engine.deckA.duration.coerceAtLeast(0L), durationB = engine.deckB.duration.coerceAtLeast(0L),
@@ -86,6 +92,7 @@ internal class DjMixerViewModel(
             val remote = bpmLookup.lookupRemote(song.id, artist, song.title)
             if (remote != null) {
                 mutableState.value = if (isA) mutableState.value.copy(bpmA = remote) else mutableState.value.copy(bpmB = remote)
+                refreshEffectiveBpm(isA, remote)
                 return@launch
             }
             val player = if (isA) engine.deckA else engine.deckB
@@ -93,7 +100,10 @@ internal class DjMixerViewModel(
             while (engine.capturedMonoPcm(isA).size < 11_025 && System.currentTimeMillis() < deadline) delay(250L)
             val pcm = engine.capturedMonoPcm(isA)
             val fallback = withContext(Dispatchers.Default) { bpmLookup.estimateBpm(pcm) }
-            if (fallback != null) mutableState.value = if (isA) mutableState.value.copy(bpmA = fallback) else mutableState.value.copy(bpmB = fallback)
+            if (fallback != null) {
+                mutableState.value = if (isA) mutableState.value.copy(bpmA = fallback) else mutableState.value.copy(bpmB = fallback)
+                refreshEffectiveBpm(isA, fallback)
+            }
         }
         if (isA) lookupA = job else lookupB = job
         return job
@@ -108,21 +118,43 @@ internal class DjMixerViewModel(
     fun hotCue(isA: Boolean, pad: Int) = engine.hotCue(isA, pad); fun clearHotCue(isA: Boolean, pad: Int) = engine.clearHotCue(isA, pad)
     fun loop(isA: Boolean, beats: Int) = engine.toggleLoop(isA, engine.effectiveBpm(isA, if (isA) state.value.bpmA else state.value.bpmB), beats)
     fun stopDecks() { autoMix.stop(); engine.stopDecks(); mutableState.value = mutableState.value.copy(deckASong=null,deckBSong=null,playingA=false,playingB=false,queue=state.value.queue,autoMixEnabled=false,bpmA=null,bpmB=null,deckAState=DeckState(),deckBState=DeckState()) }
-    fun setTempoA(v: Float) = engine.setTempoA(v); fun setTempoB(v: Float) = engine.setTempoB(v)
+    fun setTempoA(v: Float) { engine.setTempoA(v); refreshEffectiveBpm(true) }
+    fun setTempoB(v: Float) { engine.setTempoB(v); refreshEffectiveBpm(false) }
     fun playA() = engine.togglePlayA(); fun playB() = engine.togglePlayB()
     fun previewCueStart(isA:Boolean) = engine.previewCueStart(isA); fun previewCueRelease(isA:Boolean) = engine.previewCueRelease(isA)
     fun cueA() = engine.triggerCueA(); fun cueB() = engine.triggerCueB(); fun setCueA() = engine.setCueA(); fun setCueB() = engine.setCueB()
-    fun tapBpm(isA:Boolean) { tapTempo.tap()?.let { tappedBpm=it; mutableState.value=if(isA)state.value.copy(bpmA=it.toFloat()) else state.value.copy(bpmB=it.toFloat()); if(isA && state.value.bpmB!=null)engine.syncDeck(false,state.value.bpmB!!.toDouble(),it) else if(!isA && state.value.bpmA!=null)engine.syncDeck(true,state.value.bpmA!!.toDouble(),it) } }
+    fun tapBpm(isA:Boolean) {
+        tapTempo.tap()?.let {
+            tappedBpm = it
+            val bpm = it.toFloat()
+            mutableState.value = if (isA) state.value.copy(bpmA = bpm) else state.value.copy(bpmB = bpm)
+            refreshEffectiveBpm(isA, bpm)
+            if (isA && state.value.bpmB != null) engine.syncDeck(false, state.value.bpmB!!.toDouble(), it)
+            else if (!isA && state.value.bpmA != null) engine.syncDeck(true, state.value.bpmA!!.toDouble(), it)
+            refreshEffectiveBpm(true)
+            refreshEffectiveBpm(false)
+        }
+    }
     fun syncDeck(isA:Boolean) {
         val myBaseBpm = if (isA) state.value.bpmA else state.value.bpmB
         val otherBaseBpm = if (isA) state.value.bpmB else state.value.bpmA
-        if (myBaseBpm != null && otherBaseBpm != null) engine.syncDeck(isA, myBaseBpm.toDouble(), engine.effectiveBpm(!isA, otherBaseBpm))
+        if (myBaseBpm != null && otherBaseBpm != null) {
+            engine.syncDeck(isA, myBaseBpm.toDouble(), engine.effectiveBpm(!isA, otherBaseBpm))
+            refreshEffectiveBpm(isA, myBaseBpm)
+            refreshEffectiveBpm(!isA, otherBaseBpm)
+        }
     }
     fun nudgeBpm(isA:Boolean,delta:Float) { if(isA)engine.bendA(delta) else engine.bendB(delta) }
     fun toggleKeyLock(isA:Boolean) { engine.setKeyLock(isA, !(if(isA)state.value.deckAState.keyLock else state.value.deckBState.keyLock)) }
     fun setEq(isA:Boolean,low:Float?=null,mid:Float?=null,high:Float?=null)=engine.setEq(isA,low,mid,high)
     fun setLowEq(isA:Boolean,value:Float)=engine.setLowEq(isA,value); fun setMidEq(isA:Boolean,value:Float)=engine.setMidEq(isA,value)
     fun setHighEq(isA:Boolean,value:Float)=engine.setHighEq(isA,value); fun setFilter(isA:Boolean,value:Float)=engine.setFilter(isA,value)
+    fun setFxType(isA: Boolean, type: DjEffectType) = engine.setFxType(isA, type)
+    fun setFxPad(isA: Boolean, paramX: Float, wetY: Float) = engine.setFxPad(isA, paramX, wetY)
+    fun setFxBeatDivision(isA: Boolean, division: BeatDivision) = engine.setFxBeatDivision(isA, division)
+    fun clearFx(isA: Boolean) = engine.clearFx(isA)
+    fun triggerVinylBrake(isA: Boolean) = engine.triggerVinylBrake(isA, viewModelScope)
+    fun triggerEchoOut(isA: Boolean) = engine.triggerEchoOut(isA, viewModelScope)
     fun toggleAutoMix() = setAutoMix(!state.value.autoMixEnabled)
     fun setAutoMixDuration(duration:AutoMixDuration) { mutableState.value=mutableState.value.copy(autoMixDuration=duration); if(state.value.autoMixEnabled)setAutoMix(true,duration) }
     fun toggleAutoBassSwap() { autoMix.autoBassSwap=!autoMix.autoBassSwap; mutableState.value=mutableState.value.copy(autoBassSwap=autoMix.autoBassSwap) }
