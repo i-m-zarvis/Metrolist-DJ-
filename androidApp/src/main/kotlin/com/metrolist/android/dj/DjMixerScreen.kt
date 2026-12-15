@@ -103,3 +103,14 @@ internal object DjMixerNavigation {
     fun open() { isOpen = true }
     fun close() { isOpen = false }
 }
+
+
+/** Lightweight handoff from song menus; it does not create either ExoPlayer deck. */
+internal object DjMixerSession {
+    var pendingDeckA: com.metrolist.shared.model.SongItem? = null
+    var pendingDeckB: com.metrolist.shared.model.SongItem? = null
+    val pendingQueue = mutableListOf<com.metrolist.shared.model.SongItem>()
+    fun loadA(song: com.metrolist.shared.model.SongItem) { pendingDeckA = song }
+    fun loadB(song: com.metrolist.shared.model.SongItem) { pendingDeckB = song }
+    fun enqueue(song: com.metrolist.shared.model.SongItem) { pendingQueue += song }
+}
