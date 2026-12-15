@@ -2,124 +2,153 @@ package com.metrolist.android.dj
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.metrolist.shared.db.daos.DatabaseDao
+import com.metrolist.shared.db.entities.Playlist
+import com.metrolist.shared.db.entities.toSongItem
+import com.metrolist.shared.model.SearchFilter
 import com.metrolist.shared.model.SongItem
+import com.metrolist.shared.state.GlobalYouTubeRepository
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 internal data class DjMixerState(
-    val deckASong: SongItem? = null,
-    val deckBSong: SongItem? = null,
-    val queue: List<SongItem> = emptyList(),
-    val crossfader: Float = 0f,
-    val tempoA: Float = 1f,
-    val tempoB: Float = 1f,
-    val positionA: Long = 0L,
-    val positionB: Long = 0L,
-    val durationA: Long = 0L,
-    val durationB: Long = 0L,
-    val playingA: Boolean = false,
-    val playingB: Boolean = false,
-    val cutCurve: Boolean = false,
-    val autoMixEnabled: Boolean = false,
-    val autoMixDuration: AutoMixDuration = AutoMixDuration.EIGHT,
-    val deckAState: DeckState = DeckState(),
-    val deckBState: DeckState = DeckState(),
-    val bpmA: Float? = null,
-    val bpmB: Float? = null,
-    val error: String? = null,
+    val deckASong: SongItem? = null, val deckBSong: SongItem? = null,
+    val queue: List<SongItem> = emptyList(), val crossfader: Float = 0f,
+    val tempoA: Float = 1f, val tempoB: Float = 1f,
+    val positionA: Long = 0L, val positionB: Long = 0L, val durationA: Long = 0L, val durationB: Long = 0L,
+    val playingA: Boolean = false, val playingB: Boolean = false, val cutCurve: Boolean = false,
+    val autoMixEnabled: Boolean = false, val autoMixDuration: AutoMixDuration = AutoMixDuration.EIGHT,
+    val autoBassSwap: Boolean = true, val deckAState: DeckState = DeckState(), val deckBState: DeckState = DeckState(),
+    val bpmA: Float? = null, val bpmB: Float? = null, val searchResults: List<SongItem> = emptyList(),
+    val isSearching: Boolean = false, val playlists: List<Playlist> = emptyList(), val selectedPlaylist: String? = null,
+    val playlistSongs: List<SongItem> = emptyList(), val error: String? = null,
 )
 
 internal class DjMixerViewModel(
     private val engine: DualDeckEngine,
     private val autoMix: AutoMixController,
     private val bpmLookup: BpmLookupService,
+    private val databaseDao: DatabaseDao,
 ) : ViewModel() {
     private val mutableState = MutableStateFlow(DjMixerState())
     val state = mutableState.asStateFlow()
     private val tapTempo = TapTempoCalculator()
-    private var bpm: Double? = null
+    private var tappedBpm: Double? = null
+    private var lookupA: Job? = null
+    private var lookupB: Job? = null
 
     init {
-        val queued = DjMixerSession.pendingQueue.toList()
-        mutableState.value = mutableState.value.copy(queue = queued)
-        DjMixerSession.pendingQueue.clear()
-        DjMixerSession.pendingDeckA?.let(::loadA)
-        DjMixerSession.pendingDeckB?.let(::loadB)
-        DjMixerSession.pendingDeckA = null
-        DjMixerSession.pendingDeckB = null
+        mutableState.value = mutableState.value.copy(queue = DjMixerSession.pendingQueue.toList())
+        viewModelScope.launch {
+            databaseDao.playlistsByNameAsc().collect { mutableState.value = mutableState.value.copy(playlists = it) }
+        }
         viewModelScope.launch {
             while (true) {
+                val pendingA = DjMixerSession.pendingDeckA
+                val pendingB = DjMixerSession.pendingDeckB
+                if (pendingA != null) { DjMixerSession.pendingDeckA = null; loadA(pendingA) }
+                if (pendingB != null) { DjMixerSession.pendingDeckB = null; loadB(pendingB) }
+                val pending = synchronized(DjMixerSession.pendingQueue) { DjMixerSession.pendingQueue.toList().also { DjMixerSession.pendingQueue.clear() } }
+                if (pending.isNotEmpty()) mutableState.value = mutableState.value.copy(queue = mutableState.value.queue + pending)
                 engine.tickLoops()
-                mutableState.value = mutableState.value.copy(positionA = engine.deckA.currentPosition.coerceAtLeast(0L), positionB = engine.deckB.currentPosition.coerceAtLeast(0L), durationA = engine.deckA.duration.coerceAtLeast(0L), durationB = engine.deckB.duration.coerceAtLeast(0L), playingA = engine.deckA.isPlaying, playingB = engine.deckB.isPlaying, tempoA = engine.tempoA, tempoB = engine.tempoB, crossfader = engine.crossfader, deckAState = engine.deckState(true), deckBState = engine.deckState(false))
-                delay(100L)
+                mutableState.value = mutableState.value.copy(
+                    positionA = engine.deckA.currentPosition.coerceAtLeast(0L), positionB = engine.deckB.currentPosition.coerceAtLeast(0L),
+                    durationA = engine.deckA.duration.coerceAtLeast(0L), durationB = engine.deckB.duration.coerceAtLeast(0L),
+                    playingA = engine.deckA.isPlaying, playingB = engine.deckB.isPlaying, tempoA = engine.tempoA, tempoB = engine.tempoB,
+                    crossfader = engine.crossfader, deckAState = engine.deckState(true), deckBState = engine.deckState(false),
+                )
+                delay(50L)
             }
         }
     }
 
-    fun loadA(song: SongItem) = viewModelScope.launch {
-        runCatching { engine.loadDeckA(song) }.onSuccess {
-            mutableState.value = mutableState.value.copy(deckASong = song, error = null)
-        }.onFailure {
-            mutableState.value = mutableState.value.copy(error = it.message ?: "Deck A failed to load")
-        }
+    fun loadA(song: SongItem) = load(song, true)
+    fun loadB(song: SongItem) = load(song, false)
+    private fun load(song: SongItem, isA: Boolean) = viewModelScope.launch {
+        runCatching { if (isA) engine.loadDeckA(song) else engine.loadDeckB(song) }.onSuccess {
+            mutableState.value = if (isA) mutableState.value.copy(deckASong = song, bpmA = null, error = null) else mutableState.value.copy(deckBSong = song, bpmB = null, error = null)
+            startBpmLookup(song, isA)
+        }.onFailure { mutableState.value = mutableState.value.copy(error = it.message ?: "Deck failed to load") }
     }
-    fun loadB(song: SongItem) = viewModelScope.launch {
-        runCatching { engine.loadDeckB(song) }.onSuccess {
-            mutableState.value = mutableState.value.copy(deckBSong = song, error = null)
-        }.onFailure {
-            mutableState.value = mutableState.value.copy(error = it.message ?: "Deck B failed to load")
+
+    private fun startBpmLookup(song: SongItem, isA: Boolean) {
+        val old = if (isA) lookupA else lookupB
+        old?.cancel()
+        val job = viewModelScope.launch {
+            val artist = song.artists.joinToString(", ") { it.name }
+            val remote = bpmLookup.lookupRemote(song.id, artist, song.title)
+            if (remote != null) {
+                mutableState.value = if (isA) mutableState.value.copy(bpmA = remote) else mutableState.value.copy(bpmB = remote)
+                return@launch
+            }
+            val player = if (isA) engine.deckA else engine.deckB
+            val deadline = System.currentTimeMillis() + 20_000L
+            while (player.isPlaying && engine.capturedMonoPcm(isA).size < 11_025 && System.currentTimeMillis() < deadline) delay(250L)
+            val pcm = engine.capturedMonoPcm(isA)
+            val fallback = withContext(Dispatchers.Default) { bpmLookup.estimateBpm(pcm) }
+            if (fallback != null) mutableState.value = if (isA) mutableState.value.copy(bpmA = fallback) else mutableState.value.copy(bpmB = fallback)
         }
+        if (isA) lookupA = job else lookupB = job
     }
+
     fun addToQueue(song: SongItem) { mutableState.value = mutableState.value.copy(queue = mutableState.value.queue + song) }
+    fun removeFromQueue(index: Int) { mutableState.value = mutableState.value.copy(queue = mutableState.value.queue.toMutableList().also { if (index in it.indices) it.removeAt(index) }) }
     fun setCrossfader(v: Float) { engine.setCrossfader(v); mutableState.value = mutableState.value.copy(crossfader = v) }
     fun setCutCurve(v: Boolean) { engine.setCutCurve(v); mutableState.value = mutableState.value.copy(cutCurve = v) }
-    fun seekA(v: Long) = engine.seekA(v)
-    fun seekB(v: Long) = engine.seekB(v)
-    fun bendA(v: Float) = engine.bendA(v)
-    fun bendB(v: Float) = engine.bendB(v)
-    fun hotCue(isA: Boolean, pad: Int) = engine.hotCue(isA, pad)
-    fun clearHotCue(isA: Boolean, pad: Int) = engine.clearHotCue(isA, pad)
-    fun loop(isA: Boolean, beats: Int) = engine.toggleLoop(isA, 120.0, beats)
-    fun stopDecks() { autoMix.stop(); engine.stopDecks(); mutableState.value = mutableState.value.copy(deckASong = null, deckBSong = null, positionA = 0L, positionB = 0L, durationA = 0L, durationB = 0L, playingA = false, playingB = false, tempoA = 1f, tempoB = 1f, crossfader = 0f, autoMixEnabled = false, bpmA = null, bpmB = null, deckAState = DeckState(), deckBState = DeckState()) }
-    fun setTempoA(v: Float) { engine.setTempoA(v); mutableState.value = mutableState.value.copy(tempoA = v) }
-    fun setTempoB(v: Float) { engine.setTempoB(v); mutableState.value = mutableState.value.copy(tempoB = v) }
-    fun playA() { engine.playA(); lookupBpm(true) }
-    fun playB() { engine.playB(); lookupBpm(false) }
-    private fun lookupBpm(isA: Boolean) = viewModelScope.launch {
-        val song = if (isA) mutableState.value.deckASong else mutableState.value.deckBSong
-        if (song != null) {
-            delay(20_000L)
-            val bpm = bpmLookup.lookup(song.id, "", song.title) { engine.capturedMonoPcm(isA) }
-            if (bpm != null) mutableState.value = if (isA) mutableState.value.copy(bpmA = bpm) else mutableState.value.copy(bpmB = bpm)
-        }
+    fun seekA(v: Long) = engine.seekA(v); fun seekB(v: Long) = engine.seekB(v)
+    fun bendA(v: Float) = engine.bendA(v); fun bendB(v: Float) = engine.bendB(v)
+    fun hotCue(isA: Boolean, pad: Int) = engine.hotCue(isA, pad); fun clearHotCue(isA: Boolean, pad: Int) = engine.clearHotCue(isA, pad)
+    fun loop(isA: Boolean, beats: Int) = engine.toggleLoop(isA, engine.effectiveBpm(isA, if (isA) state.value.bpmA else state.value.bpmB), beats)
+    fun stopDecks() { autoMix.stop(); engine.stopDecks(); mutableState.value = mutableState.value.copy(deckASong=null,deckBSong=null,playingA=false,playingB=false,queue=state.value.queue,autoMixEnabled=false,bpmA=null,bpmB=null,deckAState=DeckState(),deckBState=DeckState()) }
+    fun setTempoA(v: Float) = engine.setTempoA(v); fun setTempoB(v: Float) = engine.setTempoB(v)
+    fun playA() = engine.togglePlayA(); fun playB() = engine.togglePlayB()
+    fun previewCueStart(isA:Boolean) = engine.previewCueStart(isA); fun previewCueRelease(isA:Boolean) = engine.previewCueRelease(isA)
+    fun cueA() = engine.triggerCueA(); fun cueB() = engine.triggerCueB(); fun setCueA() = engine.setCueA(); fun setCueB() = engine.setCueB()
+    fun tapBpm(isA:Boolean) { tapTempo.tap()?.let { tappedBpm=it; val songBpm=if(isA)state.value.bpmA else state.value.bpmB; if(songBpm!=null)syncDeck(isA) } }
+    fun syncDeck(isA:Boolean) { val a=state.value.bpmA; val b=state.value.bpmB; if(a!=null&&b!=null) engine.syncDeck(!isA, if(isA)b.toDouble() else a.toDouble(), if(isA)a.toDouble() else b.toDouble()) }
+    fun nudgeBpm(isA:Boolean,delta:Float) { if(isA)engine.bendA(delta) else engine.bendB(delta) }
+    fun toggleKeyLock(isA:Boolean) { engine.setKeyLock(isA, !(if(isA)state.value.deckAState.keyLock else state.value.deckBState.keyLock)) }
+    fun setEq(isA:Boolean,low:Float?=null,mid:Float?=null,high:Float?=null)=engine.setEq(isA,low,mid,high)
+    fun setLowEq(isA:Boolean,value:Float)=engine.setLowEq(isA,value); fun setMidEq(isA:Boolean,value:Float)=engine.setMidEq(isA,value)
+    fun setHighEq(isA:Boolean,value:Float)=engine.setHighEq(isA,value); fun setFilter(isA:Boolean,value:Float)=engine.setFilter(isA,value)
+    fun toggleAutoMix() = setAutoMix(!state.value.autoMixEnabled)
+    fun setAutoMixDuration(duration:AutoMixDuration) { mutableState.value=mutableState.value.copy(autoMixDuration=duration); if(state.value.autoMixEnabled)setAutoMix(true,duration) }
+    fun toggleAutoBassSwap() { autoMix.autoBassSwap=!autoMix.autoBassSwap; mutableState.value=mutableState.value.copy(autoBassSwap=autoMix.autoBassSwap) }
+    private fun setAutoMix(enabled:Boolean,duration:AutoMixDuration=state.value.autoMixDuration) {
+        if(enabled) autoMix.start(
+            duration,
+            preloadIncoming = { incomingA ->
+                val next=state.value.queue.firstOrNull() ?: return@start
+                if(incomingA) { engine.loadDeckA(next); mutableState.value=state.value.copy(deckASong=next) }
+                else { engine.loadDeckB(next); mutableState.value=state.value.copy(deckBSong=next) }
+                startBpmLookup(next,incomingA)
+                if(incomingA) engine.playA() else engine.playB()
+            },
+            outgoingBpm = { isA -> if(isA)state.value.bpmA else state.value.bpmB },
+            incomingBpm = { isA -> if(isA)state.value.bpmA else state.value.bpmB },
+            hasNext = { state.value.queue.isNotEmpty() },
+            consumeNext = { mutableState.value=state.value.copy(queue=state.value.queue.drop(1)) },
+            enabled = { state.value.autoMixEnabled },
+        ) else autoMix.stop()
+        mutableState.value=state.value.copy(autoMixEnabled=enabled,autoMixDuration=duration)
     }
-    fun setEq(isA: Boolean, low: Float? = null, mid: Float? = null, high: Float? = null) = engine.setEq(isA, low, mid, high)
-    fun setLowEq(isA: Boolean, value: Float) = engine.setLowEq(isA, value)
-    fun setMidEq(isA: Boolean, value: Float) = engine.setMidEq(isA, value)
-    fun setHighEq(isA: Boolean, value: Float) = engine.setHighEq(isA, value)
-    fun setFilter(isA: Boolean, value: Float) = engine.setFilter(isA, value)
-    fun cueA() = engine.triggerCueA()
-    fun cueB() = engine.triggerCueB()
-    fun setCueA() = engine.setCueA()
-    fun setCueB() = engine.setCueB()
-    fun tapTempo(): Double? = tapTempo.tap()?.also { bpm = it }
-    fun syncToTappedTempo(deckBpm: Double) { bpm?.let { engine.syncBToA(deckBpm, it) } }
-    fun setAutoMix(enabled: Boolean, duration: AutoMixDuration = state.value.autoMixDuration) {
-        if (enabled) {
-            autoMix.start(duration, preloadIncoming = {
-                if (mutableState.value.deckBSong == null) {
-                    val next = mutableState.value.queue.firstOrNull()
-                    if (next != null) {
-                        engine.loadDeckB(next)
-                        mutableState.value = mutableState.value.copy(deckBSong = next)
-                    }
-                }
-            })
-        } else {
-            autoMix.stop()
-        }
-        mutableState.value = mutableState.value.copy(autoMixEnabled = enabled, autoMixDuration = duration)
+
+    fun searchSongs(query:String) = viewModelScope.launch {
+        if(query.isBlank()) { mutableState.value=state.value.copy(searchResults=emptyList()); return@launch }
+        mutableState.value=state.value.copy(isSearching=true,error=null)
+        runCatching { withContext(Dispatchers.IO) { GlobalYouTubeRepository.instance.searchFiltered(query=query,filter=SearchFilter.SONG).items.filterIsInstance<SongItem>() } }
+            .onSuccess { mutableState.value=state.value.copy(searchResults=it,isSearching=false) }
+            .onFailure { mutableState.value=state.value.copy(isSearching=false,error=it.message ?: "Search failed") }
     }
+
+    suspend fun loadPlaylistSongs(playlistId:String):List<SongItem> =
+        databaseDao.playlistSongs(playlistId).first().map { it.toSongItem() }.also { mutableState.value=state.value.copy(selectedPlaylist=playlistId,playlistSongs=it) }
+    fun queuePlaylist(playlistId:String) = viewModelScope.launch { addAllToQueue(loadPlaylistSongs(playlistId)) }
+    fun addAllToQueue(songs:List<SongItem>) { mutableState.value=state.value.copy(queue=state.value.queue+songs) }
 }

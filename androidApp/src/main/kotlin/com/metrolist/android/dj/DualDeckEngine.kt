@@ -216,6 +216,14 @@ internal class DualDeckEngine(
         return true
     }
 
+    fun syncDeck(isA: Boolean, sourceBpm: Double, targetBpm: Double) {
+        if (sourceBpm <= 0.0 || targetBpm <= 0.0) return
+        var ratio = targetBpm / sourceBpm
+        while (ratio < 0.8) ratio *= 2.0
+        while (ratio > 1.2) ratio /= 2.0
+        if (isA) setTempoA(ratio.toFloat()) else setTempoB(ratio.toFloat())
+    }
+
     fun syncBToA(sourceBpm: Double, targetBpm: Double) {
         if (sourceBpm <= 0.0 || targetBpm <= 0.0) return
         var ratio = targetBpm / sourceBpm

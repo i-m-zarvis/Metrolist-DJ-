@@ -9,6 +9,7 @@ import com.metrolist.android.dj.BpmLookupService
 import com.metrolist.android.dj.DjMixerViewModel
 import com.metrolist.android.dj.DualDeckEngine
 import com.metrolist.shared.state.GlobalYouTube
+import com.metrolist.shared.db.daos.DatabaseDao
 import com.metrolist.shared.youtube.playback.StreamResolver
 import com.metrolist.android.playback.AndroidPlayerPlatformServices
 import com.metrolist.android.playback.PlayerConnection
@@ -43,7 +44,7 @@ val viewModelsModule =
         single { BpmLookupService() }
         single { DualDeckEngine(androidContext(), get<StreamResolver>(), get()) }
         single { AutoMixController(get(), CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)) }
-        viewModel { DjMixerViewModel(get(), get(), get()) }
+        viewModel { DjMixerViewModel(get(), get(), get(), get<DatabaseDao>()) }
 
 
         viewModel { StatsViewModel(get<PlayHistoryRepository>()) }

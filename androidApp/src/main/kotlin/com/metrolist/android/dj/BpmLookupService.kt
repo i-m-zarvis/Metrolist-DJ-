@@ -16,7 +16,7 @@ internal class BpmLookupService(
     private val client: OkHttpClient = OkHttpClient.Builder().connectTimeout(5,TimeUnit.SECONDS).readTimeout(5,TimeUnit.SECONDS).callTimeout(8,TimeUnit.SECONDS).build(),
 ) {
     private val cache=ConcurrentHashMap<String,Float>()
-    suspend fun lookup(videoId:String,artist:String,title:String,pcmFallback:()->FloatArray?={null}):Float? {
+    suspend fun lookupRemote(videoId:String,artist:String,title:String):Float? {
         if(videoId.isBlank()) return null
         cache[videoId]?.let{return it}
         val remote=withContext(Dispatchers.IO) { runCatching {
@@ -28,12 +28,11 @@ internal class BpmLookupService(
                 if(id<=0L) null else getJson("https://api.deezer.com/track/$id").optDouble("bpm",0.0).toFloat().takeIf{it.isFinite()&&it>0f}
             }
         }.getOrNull() }
-        val result=remote ?: withContext(Dispatchers.Default) { pcmFallback()?.let(::estimateBpm) }
-        if(result!=null && result.isFinite() && result>0f) cache[videoId]=result
-        return result
+        if(remote!=null && remote.isFinite() && remote>0f) cache[videoId]=remote
+        return remote
     }
     fun cached(videoId:String)=cache[videoId]
-    private fun estimateBpm(samples:FloatArray):Float? {
+    fun estimateBpm(samples:FloatArray):Float? {
         if(samples.size<250) return null
         val rate=11_025.0
         val frame=256
