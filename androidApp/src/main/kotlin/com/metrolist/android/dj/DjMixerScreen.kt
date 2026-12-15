@@ -134,7 +134,7 @@ internal fun DjMixerScreen(onClose:()->Unit,viewModel:DjMixerViewModel=koinViewM
     var rotation by remember { mutableFloatStateOf(0f) }
     LaunchedEffect(playing,tempo) { var last=0L; while(isActive){ withFrameNanos { now -> if(last!=0L && playing) rotation=(rotation+(now-last)/1_000_000_000f*200f*tempo)%360f; last=now } } }
     Canvas(modifier.pointerInput(duration,position){detectDragGestures(onDrag={change,drag->
-        val edge=(change.position-Offset(size.width/2,size.height/2)).let{it.getDistance()>size.minDimension*.38f}
+        val edge=(change.position-Offset(size.width/2f,size.height/2f)).let{it.getDistance()>size.minDimension*.38f}
         if(edge)onBend(drag.x/size.width*.035f) else if(duration>0)onScratch((position+drag.x/size.width*duration*.1f).toLong().coerceIn(0L,duration))
     },onDragEnd=onEnd,onDragCancel=onEnd)}) {
         val r=size.minDimension/2; val c=Offset(size.width/2,size.height/2)
