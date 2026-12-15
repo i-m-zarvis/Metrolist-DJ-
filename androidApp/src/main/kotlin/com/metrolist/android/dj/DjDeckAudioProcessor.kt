@@ -315,7 +315,7 @@ internal class DjDeckAudioProcessor : BaseAudioProcessor() {
         val crushStep = 1 + (c.fxParam * 20f).toInt()
         val crushLevels = 4.0 + (1.0 - c.fxParam) * 60.0
         val gateDuty = 0.25 + c.fxParam * 0.55
-        val gateIncrement = if (sampleRate > 0) bpm / (60.0 * sampleRate) else 0.0
+        val gateIncrement = if (sampleRate > 0) bpm / (60.0 * sampleRate * c.beatDivision.beats.coerceAtLeast(0.125f)) else 0.0
         val echoCut = c.fxType == DjEffectType.ECHO && c.echoOutDryCut
 
         for (i in 0 until n) {
@@ -335,10 +335,10 @@ internal class DjDeckAudioProcessor : BaseAudioProcessor() {
                 DjEffectType.ECHO -> {
                     val read = (echoWrite - delayFrames + echoBuffer[ch].size) % echoBuffer[ch].size
                     val delayed = echoBuffer[ch][read]
-                    echoDamped[ch] += (delayed - echoDamped[ch]) * 0.18f
-                    echoBuffer[ch][echoWrite] = (input + echoDamped[ch] * echoFeedback).coerceIn(-2f, 2f)
                     val dry = if (echoCut) 0f else input
-                    processed = dry * (1f - wet) + delayed * wet
+                    echoDamped[ch] += (delayed - echoDamped[ch]) * 0.35f
+                    echoBuffer[ch][echoWrite] = (dry + echoDamped[ch] * echoFeedback).coerceIn(-1.5f, 1.5f)
+                    processed = dry * (1f - wet) + echoDamped[ch] * wet
                 }
                 DjEffectType.REVERB -> {
                     var combSum = 0f
@@ -350,7 +350,7 @@ internal class DjDeckAudioProcessor : BaseAudioProcessor() {
                         combWrites[comb][ch] = if (index + 1 == buffer.size) 0 else index + 1
                         combSum += delayed
                     }
-                    var reverberated = combSum * 0.25f
+                    var reverberated = combSum * 0.16f
                     for (ap in 0 until 2) {
                         val buffer = allPassBuffers[ap][ch]
                         val index = allPassWrites[ap][ch]
@@ -372,7 +372,7 @@ internal class DjDeckAudioProcessor : BaseAudioProcessor() {
                     val fraction = (readPosition - readA).toFloat()
                     val delayed = flangerBuffer[ch][readA] * (1f - fraction) + flangerBuffer[ch][readB] * fraction
                     flangerBuffer[ch][flangerWrite] = (input + delayed * 0.55f).coerceIn(-2f, 2f)
-                    processed = input * (1f - wet) + (input + delayed) * wet
+                    processed = input * (1f - wet) + (input + delayed) * 0.5f * wet
                 }
                 DjEffectType.BEAT_ROLL -> {
                     val looped = if (rollLength > 0) rollBuffer[ch][rollRead] else input
@@ -397,9 +397,6 @@ internal class DjDeckAudioProcessor : BaseAudioProcessor() {
                 }
             }
 
-            if (echoCut && c.fxType == DjEffectType.ECHO) {
-                // Dry cut is applied only to the output; the feedback ring continues running.
-            }
             val y = processed.coerceIn(-1f, 1f)
             out.putShort((y * 32767f).toInt().toShort())
             sum += y.toDouble() * y
