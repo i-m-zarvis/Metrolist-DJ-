@@ -40,6 +40,8 @@ internal class DjDeckAudioProcessor : BaseAudioProcessor() {
     private var waveformCount = 0
     @Volatile private var captured = FloatArray(0)
     @Volatile private var sampleRate = 0
+    @Volatile private var channelCount = 1
+    private var frameRawSum = 0.0
     private var captureDecimator = 0
     private var captureSum = 0.0
     private var captureCount = 0
@@ -48,15 +50,24 @@ internal class DjDeckAudioProcessor : BaseAudioProcessor() {
     private var rmsSamples = 0
     private var lastControls = Controls()
 
+    fun currentControls(): Controls = controls.get()
     fun setControls(value: Controls) { controls.set(value.copy(lowDb=value.lowDb.coerceIn(-24f,6f), midDb=value.midDb.coerceIn(-18f,6f), highDb=value.highDb.coerceIn(-18f,6f), filter=value.filter.coerceIn(-1f,1f))) }
+    @Synchronized fun resetCapture() {
+        captureCount = 0; captureDecimator = 0; captureSum = 0.0; frameRawSum = 0.0
+        rmsFrames = 0; rmsSquares = 0.0; rmsSamples = 0
+        captured.fill(0f)
+        synchronized(waveformLock) { waveformData.fill(0f); waveformWrite = 0; waveformCount = 0 }
+        low.reset(); mid.reset(); high.reset(); filter.reset()
+    }
     fun waveform(): FloatArray = synchronized(waveformLock) {
         FloatArray(96) { i -> waveformData[(waveformWrite + i) % 96] }
     }
-    fun capturedMonoPcm(): FloatArray = captured.copyOf()
+    fun capturedMonoPcm(): FloatArray = captured.copyOf(captureCount)
 
     override fun onConfigure(inputAudioFormat: AudioProcessor.AudioFormat): AudioProcessor.AudioFormat {
         if (inputAudioFormat.encoding != C.ENCODING_PCM_16BIT || inputAudioFormat.channelCount !in 1..2) return AudioProcessor.AudioFormat.NOT_SET
         sampleRate = inputAudioFormat.sampleRate
+        channelCount = inputAudioFormat.channelCount
         captured = FloatArray(sampleRate * 20 / 4)
         configure(lastControls)
         return inputAudioFormat
@@ -110,11 +121,16 @@ internal class DjDeckAudioProcessor : BaseAudioProcessor() {
                     synchronized(waveformLock) { waveformData[waveformWrite]=rms; waveformWrite=(waveformWrite+1)%96; waveformCount=minOf(96,waveformCount+1) }
                     rmsFrames=0; rmsSquares=0.0; rmsSamples=0
                 }
-                captureSum += raw
-                if(++captureDecimator>=4) {
-                    val cap=captured
-                    if(captureCount<cap.size) cap[captureCount++]=(captureSum/4.0).toFloat()
-                    captureDecimator=0; captureSum=0.0
+                frameRawSum += raw
+                if ((i + 1) % channelCount == 0) {
+                    captureSum += frameRawSum / channelCount
+                    frameRawSum = 0.0
+                    if (++captureDecimator >= 4) {
+                        val cap = captured
+                        if (captureCount < cap.size) cap[captureCount++] = (captureSum / 4.0).toFloat()
+                        captureDecimator = 0
+                        captureSum = 0.0
+                    }
                 }
             }
             frames++

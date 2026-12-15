@@ -6,6 +6,11 @@ import androidx.media3.common.AudioOffloadPreferences
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.DefaultRenderersFactory
+import androidx.media3.exoplayer.audio.AudioSink
+import androidx.media3.exoplayer.audio.DefaultAudioSink
+import androidx.media3.common.util.UnstableApi
+import androidx.annotation.OptIn
 import com.metrolist.innertubex.extraction.AudioQuality
 import com.metrolist.innertubex.extraction.ContentHints
 import com.metrolist.shared.model.SongItem
@@ -18,14 +23,19 @@ import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
 
+internal data class DeckState(val lowEq: Float = 0f, val midEq: Float = 0f, val highEq: Float = 0f, val filter: Float = 0f, val waveform: FloatArray = FloatArray(96))
+
+@OptIn(UnstableApi::class)
 internal class DualDeckEngine(
     context: Context,
     private val resolver: StreamResolver,
     private val sources: DjMediaSourceFactory,
 ) {
     private val appContext = context.applicationContext
-    val deckA: ExoPlayer = createDeck(true)
-    val deckB: ExoPlayer = createDeck(false)
+    private val processorA = DjDeckAudioProcessor()
+    private val processorB = DjDeckAudioProcessor()
+    val deckA: ExoPlayer = createDeck(true, processorA)
+    val deckB: ExoPlayer = createDeck(false, processorB)
     private var resourceA: PlaybackResource? = null
     private var resourceB: PlaybackResource? = null
     private val sourcesA = mutableListOf<SeekableMediaSource>()
@@ -48,12 +58,28 @@ internal class DualDeckEngine(
 
     init { setCrossfader(0f) }
 
-    private fun createDeck(handleAudioFocus: Boolean) =
-        ExoPlayer.Builder(appContext)
+    private fun createDeck(handleAudioFocus: Boolean, processor: DjDeckAudioProcessor): ExoPlayer {
+        val renderersFactory = object : DefaultRenderersFactory(appContext) {
+            override fun buildAudioSink(
+                context: Context,
+                enableFloatOutput: Boolean,
+                enableAudioTrackPlaybackParams: Boolean,
+            ): AudioSink = DefaultAudioSink.Builder(context)
+                .setEnableFloatOutput(false)
+                .setAudioProcessors(arrayOf(processor))
+                .build()
+        }
+        return ExoPlayer.Builder(appContext, renderersFactory)
             .setAudioAttributes(AudioAttributes.DEFAULT, handleAudioFocus)
             .setHandleAudioBecomingNoisy(true)
-            .setAudioOffloadPreferences(AudioOffloadPreferences.Builder().setAudioOffloadMode(AudioOffloadPreferences.AUDIO_OFFLOAD_MODE_DISABLED).build())
-            .build().apply { repeatMode = Player.REPEAT_MODE_OFF }
+            .setAudioOffloadPreferences(
+                AudioOffloadPreferences.Builder()
+                    .setAudioOffloadMode(AudioOffloadPreferences.AUDIO_OFFLOAD_MODE_DISABLED)
+                    .build(),
+            )
+            .build()
+            .apply { repeatMode = Player.REPEAT_MODE_OFF }
+    }
 
     suspend fun loadDeckA(song: SongItem, autoplay: Boolean = false) = load(song, deckA, true, autoplay)
     suspend fun loadDeckB(song: SongItem, autoplay: Boolean = false) = load(song, deckB, false, autoplay)
@@ -63,6 +89,7 @@ internal class DualDeckEngine(
             resolver.resolve(song.id, ContentHints(), AudioQuality.AUTO, song)
         }
         val openedSources = if (isA) sourcesA else sourcesB
+        (if (isA) processorA else processorB).resetCapture()
         withContext(Dispatchers.Main.immediate) {
             openedSources.forEach { runCatching { it.close() } }
             openedSources.clear()
@@ -78,6 +105,26 @@ internal class DualDeckEngine(
         }
         if (isA) resourceA = resource else resourceB = resource
     }
+
+    fun setEq(isA: Boolean, low: Float? = null, mid: Float? = null, high: Float? = null) {
+        val processor = if (isA) processorA else processorB
+        val current = processor.currentControls()
+        processor.setControls(current.copy(lowDb = low ?: current.lowDb, midDb = mid ?: current.midDb, highDb = high ?: current.highDb))
+    }
+    fun setLowEq(isA: Boolean, value: Float) = setEq(isA, low = value)
+    fun setMidEq(isA: Boolean, value: Float) = setEq(isA, mid = value)
+    fun setHighEq(isA: Boolean, value: Float) = setEq(isA, high = value)
+    fun setFilter(isA: Boolean, value: Float) {
+        val processor = if (isA) processorA else processorB
+        processor.setControls(processor.currentControls().copy(filter = value))
+    }
+    fun deckState(isA: Boolean): DeckState {
+        val processor = if (isA) processorA else processorB
+        val c = processor.currentControls()
+        return DeckState(c.lowDb, c.midDb, c.highDb, c.filter, processor.waveform())
+    }
+    fun waveform(isA: Boolean): FloatArray = (if (isA) processorA else processorB).waveform()
+    fun capturedMonoPcm(isA: Boolean): FloatArray = (if (isA) processorA else processorB).capturedMonoPcm()
 
     fun playA() = deckA.play()
     fun playB() = deckB.play()
@@ -140,6 +187,7 @@ internal class DualDeckEngine(
         (sourcesA + sourcesB).forEach { runCatching { it.close() } }
         sourcesA.clear(); sourcesB.clear()
         resourceA = null; resourceB = null
+        processorA.resetCapture(); processorB.resetCapture()
         cueA = 0L; cueB = 0L
         hotCuesA.fill(-1L); hotCuesB.fill(-1L)
         loopStartA = -1L; loopEndA = -1L; loopStartB = -1L; loopEndB = -1L

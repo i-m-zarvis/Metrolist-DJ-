@@ -43,7 +43,7 @@ val viewModelsModule =
         single { BpmLookupService() }
         single { DualDeckEngine(androidContext(), get<StreamResolver>(), get()) }
         single { AutoMixController(get(), CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)) }
-        viewModel { DjMixerViewModel(get(), get()) }
+        viewModel { DjMixerViewModel(get(), get(), get()) }
 
 
         viewModel { StatsViewModel(get<PlayHistoryRepository>()) }

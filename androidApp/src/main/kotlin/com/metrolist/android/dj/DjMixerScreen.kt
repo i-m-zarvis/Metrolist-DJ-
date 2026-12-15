@@ -121,8 +121,8 @@ private fun DeckSurface(isA: Boolean, state: DjMixerState, vm: DjMixerViewModel)
                 JogWheel(accent, playing, progress, Modifier.size(104.dp), onBend = { if (isA) vm.bendA(it) else vm.bendB(it) }, onScratch = { if (isA) vm.seekA(it) else vm.seekB(it) }, duration = duration, position = position)
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(title, color = Color.White, fontWeight = FontWeight.Bold, maxLines = 2)
-                    WaveStrip(progress, accent, Modifier.fillMaxWidth().height(26.dp)) { f -> if (isA) vm.seekA((duration * f).toLong()) else vm.seekB((duration * f).toLong()) }
-                    Text("BPM 120.0  ·  ${"%.1f".format((tempo - 1f) * 100)}%  ·  KEY LOCK", color = accent, fontSize = 10.sp)
+                    WaveStrip(progress, accent, if (isA) state.deckAState.waveform else state.deckBState.waveform, Modifier.fillMaxWidth().height(26.dp)) { f -> if (isA) vm.seekA((duration * f).toLong()) else vm.seekB((duration * f).toLong()) }
+                    Text("BPM ${((if (isA) state.bpmA else state.bpmB) ?: 120f).let { "%.1f".format(it) }}  ·  ${"%.1f".format((tempo - 1f) * 100)}%  ·  KEY LOCK", color = accent, fontSize = 10.sp)
                     Slider(value = tempo, onValueChange = { if (isA) vm.setTempoA(it) else vm.setTempoB(it) }, valueRange = .8f..1.2f)
                     TextButton(onClick = { if (isA) vm.setTempoA(1f) else vm.setTempoB(1f) }) { Text("PITCH RESET · 1.00x") }
                 }
@@ -179,12 +179,13 @@ private fun JogWheel(accent: Color, playing: Boolean, progress: Float, modifier:
 }
 
 @Composable
-private fun WaveStrip(progress: Float, accent: Color, modifier: Modifier, onSeek: (Float) -> Unit) {
+private fun WaveStrip(progress: Float, accent: Color, waveform: FloatArray, modifier: Modifier, onSeek: (Float) -> Unit) {
     Canvas(modifier.pointerInput(Unit) { detectTapGestures { onSeek((it.x / size.width).coerceIn(0f, 1f)) } }
         .pointerInput(Unit) { detectDragGestures { change, _ -> onSeek((change.position.x / size.width).coerceIn(0f, 1f)) } }) {
         repeat(52) { i ->
             val x = size.width * i / 52f
-            val h = (.2f + (i * 17 % 19) / 25f) * size.height
+            val level = waveform.getOrElse(i * waveform.size / 52) { 0f }.coerceIn(0f, 1f)
+            val h = (0.12f + level * 0.88f) * size.height
             drawLine(if (i / 52f <= progress) accent else accent.copy(alpha = .24f), Offset(x, size.height / 2 - h / 2), Offset(x, size.height / 2 + h / 2), size.width / 110f, StrokeCap.Round)
         }
         val x = size.width * progress.coerceIn(0f, 1f)
