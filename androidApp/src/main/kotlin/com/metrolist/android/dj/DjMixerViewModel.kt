@@ -28,6 +28,16 @@ internal class DjMixerViewModel(
     private val tapTempo = TapTempoCalculator()
     private var bpm: Double? = null
 
+    init {
+        val queued = DjMixerSession.pendingQueue.toList()
+        mutableState.value = mutableState.value.copy(queue = queued)
+        DjMixerSession.pendingQueue.clear()
+        DjMixerSession.pendingDeckA?.let(::loadA)
+        DjMixerSession.pendingDeckB?.let(::loadB)
+        DjMixerSession.pendingDeckA = null
+        DjMixerSession.pendingDeckB = null
+    }
+
     fun loadA(song: SongItem) = viewModelScope.launch {
         runCatching { engine.loadDeckA(song) }.onSuccess {
             mutableState.value = mutableState.value.copy(deckASong = song, error = null)
