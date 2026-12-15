@@ -1,0 +1,102 @@
+package com.metrolist.android.dj
+
+import android.content.Context
+import androidx.media3.common.AudioAttributes
+import androidx.media3.common.PlaybackParameters
+import androidx.media3.common.Player
+import androidx.media3.exoplayer.ExoPlayer
+import com.metrolist.innertubex.extraction.AudioQuality
+import com.metrolist.innertubex.extraction.ContentHints
+import com.metrolist.shared.model.SongItem
+import com.metrolist.shared.youtube.playback.PlaybackResource
+import com.metrolist.shared.youtube.playback.StreamResolver
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.sin
+
+internal class DualDeckEngine(
+    context: Context,
+    private val resolver: StreamResolver,
+    private val sources: DjMediaSourceFactory,
+) {
+    private val appContext = context.applicationContext
+    val deckA: ExoPlayer = createDeck(true)
+    val deckB: ExoPlayer = createDeck(false)
+    private var resourceA: PlaybackResource? = null
+    private var resourceB: PlaybackResource? = null
+    private var cueA = 0L
+    private var cueB = 0L
+    var crossfader = 0f
+        private set
+    var tempoA = 1f
+        private set
+    var tempoB = 1f
+        private set
+
+    private fun createDeck(handleAudioFocus: Boolean) =
+        ExoPlayer.Builder(appContext)
+            .setAudioAttributes(AudioAttributes.DEFAULT, handleAudioFocus)
+            .setHandleAudioBecomingNoisy(true)
+            .build().apply { repeatMode = Player.REPEAT_MODE_OFF }
+
+    suspend fun loadDeckA(song: SongItem, autoplay: Boolean = false) = load(song, deckA, true, autoplay)
+    suspend fun loadDeckB(song: SongItem, autoplay: Boolean = false) = load(song, deckB, false, autoplay)
+
+    private suspend fun load(song: SongItem, player: ExoPlayer, isA: Boolean, autoplay: Boolean) {
+        val resource = withContext(Dispatchers.IO) {
+            resolver.resolve(song.id, ContentHints(), AudioQuality.AUTO, song)
+        }
+        val source = sources.createSabrMediaSource(resource)
+        withContext(Dispatchers.Main.immediate) {
+            player.stop()
+            player.clearMediaItems()
+            player.setMediaSource(source)
+            player.prepare()
+            player.seekTo(0L)
+            player.playWhenReady = autoplay
+        }
+        if (isA) resourceA = resource else resourceB = resource
+    }
+
+    fun playA() = deckA.play()
+    fun playB() = deckB.play()
+    fun pauseA() = deckA.pause()
+    fun pauseB() = deckB.pause()
+
+    fun setCrossfader(value: Float) {
+        crossfader = value.coerceIn(-1f, 1f)
+        val angle = (crossfader + 1f) * (PI.toFloat() / 4f)
+        deckA.volume = cos(angle).coerceAtLeast(0f)
+        deckB.volume = sin(angle).coerceAtLeast(0f)
+    }
+
+    fun setTempoA(value: Float) {
+        tempoA = value.coerceIn(0.80f, 1.20f)
+        deckA.setPlaybackParameters(PlaybackParameters(tempoA, 1f))
+    }
+    fun setTempoB(value: Float) {
+        tempoB = value.coerceIn(0.80f, 1.20f)
+        deckB.setPlaybackParameters(PlaybackParameters(tempoB, 1f))
+    }
+    fun setCueA() { cueA = deckA.currentPosition.coerceAtLeast(0L) }
+    fun setCueB() { cueB = deckB.currentPosition.coerceAtLeast(0L) }
+    fun triggerCueA() { deckA.seekTo(cueA); deckA.play() }
+    fun triggerCueB() { deckB.seekTo(cueB); deckB.play() }
+
+    fun syncBToA(sourceBpm: Double, targetBpm: Double) {
+        if (sourceBpm <= 0.0 || targetBpm <= 0.0) return
+        var ratio = targetBpm / sourceBpm
+        while (ratio < 0.8) ratio *= 2.0
+        while (ratio > 1.2) ratio /= 2.0
+        setTempoB(ratio.toFloat())
+    }
+
+    fun close() {
+        deckA.release()
+        deckB.release()
+        resourceA = null
+        resourceB = null
+    }
+}
