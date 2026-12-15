@@ -40,8 +40,11 @@ val viewModelsModule =
 
         single { DjMediaSourceFactory(androidContext(), GlobalYouTube.client) }
         factory { DualDeckEngine(androidContext(), get<StreamResolver>(), get()) }
-        factory { AutoMixController(get(), CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)) }
-        viewModel { DjMixerViewModel(get(), get()) }
+        viewModel {
+            val engine: DualDeckEngine = get()
+            val autoMix = AutoMixController(engine, CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate))
+            DjMixerViewModel(engine, autoMix)
+        }
 
 
         viewModel { StatsViewModel(get<PlayHistoryRepository>()) }
