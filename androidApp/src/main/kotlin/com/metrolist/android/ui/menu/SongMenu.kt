@@ -15,10 +15,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Add
-import androidx.compose.material.icons.outlined.PlayArrow
-import androidx.compose.material.icons.outlined.QueueMusic
 import androidx.compose.ui.platform.LocalContext
 import com.metrolist.android.LocalListenTogetherManager
 import com.metrolist.android.LocalPlaylistAdder
@@ -221,15 +217,15 @@ fun SongMenu(
                         }
                     },
                 ) + listOf(
-                    PlayerMenuAction(Icons.Outlined.PlayArrow, "Load to DJ Deck A", "Load this track into Deck A") {
+                    PlayerMenuAction(MetrolistIcons.Outlined.PlayArrow, "Load to DJ Deck A", "Load this track into Deck A") {
                         DjMixerSession.loadA(song)
                         onDismiss()
                     },
-                    PlayerMenuAction(Icons.Outlined.Add, "Load to DJ Deck B", "Load this track into Deck B") {
+                    PlayerMenuAction(MetrolistIcons.Outlined.Add, "Load to DJ Deck B", "Load this track into Deck B") {
                         DjMixerSession.loadB(song)
                         onDismiss()
                     },
-                    PlayerMenuAction(Icons.Outlined.QueueMusic, "Add to DJ Queue", "Add this track to the DJ queue") {
+                    PlayerMenuAction(MetrolistIcons.Outlined.LibraryMusic, "Add to DJ Queue", "Add this track to the DJ queue") {
                         DjMixerSession.enqueue(song)
                         onDismiss()
                     },
