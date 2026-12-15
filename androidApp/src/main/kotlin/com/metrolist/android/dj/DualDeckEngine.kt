@@ -38,6 +38,8 @@ internal class DualDeckEngine(
     var tempoB = 1f
         private set
 
+    init { setCrossfader(0f) }
+
     private fun createDeck(handleAudioFocus: Boolean) =
         ExoPlayer.Builder(appContext)
             .setAudioAttributes(AudioAttributes.DEFAULT, handleAudioFocus)
@@ -92,6 +94,16 @@ internal class DualDeckEngine(
     fun setCueB() { cueB = deckB.currentPosition.coerceAtLeast(0L) }
     fun triggerCueA() { deckA.seekTo(cueA); deckA.play() }
     fun triggerCueB() { deckB.seekTo(cueB); deckB.play() }
+
+    fun autoSyncBToA(sourceBpm: Double, targetBpm: Double): Boolean {
+        if (sourceBpm <= 0.0 || targetBpm <= 0.0) return false
+        var ratio = targetBpm / sourceBpm
+        while (ratio < 0.5) ratio *= 2.0
+        while (ratio > 2.0) ratio /= 2.0
+        if (ratio !in 0.85..1.15) return false
+        syncBToA(sourceBpm, targetBpm)
+        return true
+    }
 
     fun syncBToA(sourceBpm: Double, targetBpm: Double) {
         if (sourceBpm <= 0.0 || targetBpm <= 0.0) return
