@@ -770,12 +770,6 @@ fun MetrolistApp(
         val currentSong by playerConnection.currentSong.collectAsState(initial = null)
         val isPlaying by playerConnection.isPlaying.collectAsState()
         val djViewModel: DjMixerViewModel = koinViewModel()
-        val djState by djViewModel.state.collectAsState()
-        LaunchedEffect(djState.playingA, djState.playingB) {
-            if ((djState.playingA || djState.playingB) && isPlaying) {
-                playerConnection.togglePlayPause()
-            }
-        }
         val hasMedia = currentSong != null
         LaunchedEffect(Unit) {
             PlaybackSnackbarEvents.messages.collect { message ->
@@ -2084,23 +2078,14 @@ fun MetrolistApp(
                     }
 
                     BottomSheetMenu(state = menuState)
-                    if (DjMixerNavigation.isOpen) {
-                        BackHandler(enabled = true) { DjMixerNavigation.close() }
-                        Surface(
-                            modifier = Modifier.fillMaxSize().zIndex(200f),
-                            color = Color(0xFF080A0F),
-                        ) {
-                            DjMixerScreen(onClose = DjMixerNavigation::close, viewModel = djViewModel)
-                        }
-                    } else {
-                        DjDockBar(
-                            state = djState,
-                            onOpenDecks = DjMixerNavigation::open,
-                            onTogglePlayA = djViewModel::playA,
-                            onTogglePlayB = djViewModel::playB,
-                            modifier = Modifier.align(Alignment.BottomCenter).zIndex(150f),
-                        )
-                    }
+                    DjOverlayHost(
+                        djViewModel = djViewModel,
+                        playerConnection = playerConnection,
+                        isPlaying = isPlaying,
+                        shouldShowNavigationBar = shouldShowNavigationBar,
+                        navigationBottomInset = navigationBottomInset,
+                        miniPlayerCollapsedBound = miniPlayerCollapsedBound,
+                    )
                 }
             }
         }
@@ -3021,3 +3006,41 @@ val LocalImmersiveContent = staticCompositionLocalOf<MutableState<Boolean>> { mu
 // The local intent stays true while buffering, and a Cast session holds the install even while paused because installing ends it.
 private fun PlayerConnection.playbackActive() =
     combine(wantsPlaybackState, isPlaying, castState) { wants, playing, cast -> wants || playing || cast.isConnected }
+
+
+@Composable
+private fun DjOverlayHost(
+    djViewModel: DjMixerViewModel,
+    playerConnection: PlayerConnection,
+    isPlaying: Boolean,
+    shouldShowNavigationBar: Boolean,
+    navigationBottomInset: Dp,
+    miniPlayerCollapsedBound: Dp,
+) {
+    val djState by djViewModel.state.collectAsState()
+    LaunchedEffect(djState.playingA, djState.playingB, isPlaying) {
+        if ((djState.playingA || djState.playingB) && isPlaying) {
+            playerConnection.togglePlayPause()
+        }
+    }
+    if (DjMixerNavigation.isOpen) {
+        BackHandler(enabled = true) { DjMixerNavigation.close() }
+        Surface(
+            modifier = Modifier.fillMaxSize().zIndex(200f),
+            color = Color(0xFF080A0F),
+        ) {
+            DjMixerScreen(onClose = DjMixerNavigation::close, viewModel = djViewModel)
+        }
+    } else {
+        val dockBottomOffset =
+            maxOf(if (shouldShowNavigationBar) navigationBottomInset else 0.dp, miniPlayerCollapsedBound) + 8.dp
+        DjDockBar(
+            state = djState,
+            onOpenDecks = DjMixerNavigation::open,
+            onTogglePlayA = djViewModel::playA,
+            onTogglePlayB = djViewModel::playB,
+            bottomOffset = dockBottomOffset,
+            modifier = Modifier.align(Alignment.BottomCenter).zIndex(150f),
+        )
+    }
+}

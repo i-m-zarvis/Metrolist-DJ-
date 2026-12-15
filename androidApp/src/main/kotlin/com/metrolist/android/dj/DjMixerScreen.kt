@@ -77,11 +77,13 @@ internal fun DjMixerScreen(onClose:()->Unit,viewModel:DjMixerViewModel=koinViewM
                     Text("DJ CONSOLE",color=Cyan,fontSize=18.sp,fontWeight=FontWeight.Black)
                     MasterVu(s.deckAState.level,s.deckBState.level,Modifier.width(64.dp).height(26.dp))
                     TextButton(onClick=onClose) { Text("LIBRARY") }
-                        TextButton(onClick={toggleOrientation()}) { Text(if(landscape) "PORTRAIT" else "LANDSCAPE") }
                 }
                 Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.SpaceBetween) {
                     TextButton(onClick={crate=true}) { Text("SEARCH / CRATE · ${s.queue.size}") }
-                    TextButton(onClick=viewModel::stopDecks) { Text("STOP DECKS",color=Coral) }
+                    Row(verticalAlignment=Alignment.CenterVertically) {
+                        TextButton(onClick={toggleOrientation()}) { Text(if(landscape) "PORTRAIT" else "LANDSCAPE") }
+                        TextButton(onClick=viewModel::stopDecks) { Text("STOP DECKS",color=Coral) }
+                    }
                 }
             }
             Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(6.dp)) {
