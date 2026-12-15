@@ -14,6 +14,7 @@ import kotlin.math.max
 import kotlin.math.pow
 import kotlin.math.sin
 import kotlin.math.sqrt
+import kotlin.math.tanh
 
 internal enum class DjEffectType(val label: String) {
     NONE("OFF"), ECHO("ECHO"), REVERB("REVERB"), FLANGER("FLANGE"),
@@ -39,6 +40,12 @@ internal class DjDeckAudioProcessor : BaseAudioProcessor() {
         val beatDivision: BeatDivision = BeatDivision.HALF,
         val effectiveBpm: Float = 120f,
         val echoOutDryCut: Boolean = false,
+        val killLow: Boolean = false,
+        val killMid: Boolean = false,
+        val killHigh: Boolean = false,
+        val splitCueMode: Boolean = false,
+        val pflEnabled: Boolean = false,
+        val masterChannelGain: Float = 1f,
     )
 
     private data class Coeff(val b0: Double, val b1: Double, val b2: Double, val a1: Double, val a2: Double)
@@ -78,6 +85,7 @@ internal class DjDeckAudioProcessor : BaseAudioProcessor() {
     private var rmsSquares = 0.0
     private var rmsSamples = 0
     private var lastControls = Controls()
+    private var pendingLeftSample = 0f
 
     // Every DSP buffer is allocated in onConfigure, never in queueInput.
     private var echoBuffer = Array(2) { FloatArray(1) }
@@ -114,8 +122,7 @@ internal class DjDeckAudioProcessor : BaseAudioProcessor() {
 
     fun currentControls(): Controls = controls.get()
     fun setControls(value: Controls) {
-        controls.set(
-            value.copy(
+        val normalized = value.copy(
                 lowDb = value.lowDb.coerceIn(-24f, 6f),
                 midDb = value.midDb.coerceIn(-18f, 6f),
                 highDb = value.highDb.coerceIn(-18f, 6f),
@@ -123,8 +130,11 @@ internal class DjDeckAudioProcessor : BaseAudioProcessor() {
                 fxWet = value.fxWet.coerceIn(0f, 1f),
                 fxParam = value.fxParam.coerceIn(0f, 1f),
                 effectiveBpm = value.effectiveBpm.coerceIn(30f, 300f),
-            ),
-        )
+                masterChannelGain = value.masterChannelGain.coerceIn(0f, 1f),
+            )
+        controls.set(normalized)
+        // Coefficients are prepared by the caller, not allocated on the audio callback.
+        if (sampleRate > 0) configure(normalized)
     }
 
     @Synchronized
@@ -160,7 +170,7 @@ internal class DjDeckAudioProcessor : BaseAudioProcessor() {
         channelCount = inputAudioFormat.channelCount
         captured = FloatArray(sampleRate * 20 / 4)
         allocateFxBuffers()
-        configure(lastControls)
+        configure(controls.get())
         resetFxState()
         return inputAudioFormat
     }
@@ -220,9 +230,9 @@ internal class DjDeckAudioProcessor : BaseAudioProcessor() {
 
     private fun configure(v: Controls) {
         val sr = max(1, sampleRate).toDouble()
-        low.forEach { it.c = shelf(100.0, v.lowDb.toDouble(), sr, true) }
-        mid.forEach { it.c = peak(1000.0, v.midDb.toDouble(), sr) }
-        high.forEach { it.c = shelf(8000.0, v.highDb.toDouble(), sr, false) }
+        low.forEach { it.c = shelf(100.0, if (v.killLow) -36.0 else v.lowDb.toDouble(), sr, true) }
+        mid.forEach { it.c = peak(1000.0, if (v.killMid) -36.0 else v.midDb.toDouble(), sr) }
+        high.forEach { it.c = shelf(8000.0, if (v.killHigh) -36.0 else v.highDb.toDouble(), sr, false) }
         val f = v.filter
         val filterCoeff = when {
             kotlin.math.abs(f) < .03f -> Coeff(1.0, 0.0, 0.0, 0.0, 0.0)
@@ -273,7 +283,6 @@ internal class DjDeckAudioProcessor : BaseAudioProcessor() {
         val size = inputBuffer.remaining()
         if (size == 0) return
         val c = controls.get()
-        if (c != lastControls) configure(c)
         val wet = c.fxWet.coerceIn(0f, 1f)
         val bpm = c.effectiveBpm.coerceIn(30f, 300f)
         val delayFrames = ((60.0 / bpm * c.beatDivision.beats * sampleRate).toInt()).coerceIn(1, max(1, sampleRate * 3 - 1))
@@ -397,8 +406,20 @@ internal class DjDeckAudioProcessor : BaseAudioProcessor() {
                 }
             }
 
-            val y = processed.coerceIn(-1f, 1f)
-            out.putShort((y * 32767f).toInt().toShort())
+            val y = tanh(processed.toDouble()).toFloat()
+            if (c.splitCueMode && channelCount == 2) {
+                if (ch == 0) {
+                    pendingLeftSample = y
+                } else {
+                    val mono = (pendingLeftSample + y) * 0.5f
+                    val left = if (c.pflEnabled) mono else 0f
+                    val right = mono * c.masterChannelGain
+                    out.putShort((left.coerceIn(-1f, 1f) * 32767f).toInt().toShort())
+                    out.putShort((right.coerceIn(-1f, 1f) * 32767f).toInt().toShort())
+                }
+            } else {
+                out.putShort((y.coerceIn(-1f, 1f) * 32767f).toInt().toShort())
+            }
             sum += y.toDouble() * y
             if (sampleRate > 0) {
                 rmsSquares += y.toDouble() * y
@@ -458,6 +479,7 @@ internal class DjDeckAudioProcessor : BaseAudioProcessor() {
         high.forEach(Biquad::reset)
         filter.forEach(Biquad::reset)
         resetFxState()
+        pendingLeftSample = 0f
     }
 
     override fun onReset() {
@@ -466,6 +488,7 @@ internal class DjDeckAudioProcessor : BaseAudioProcessor() {
         captureCount = 0
         currentLevel = 0f
         resetFxState()
+        pendingLeftSample = 0f
         synchronized(waveformLock) {
             waveformData.fill(0f)
             waveformWrite = 0

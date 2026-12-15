@@ -1,6 +1,7 @@
 package com.metrolist.android.dj
 
 import android.content.Context
+import android.os.SystemClock
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
@@ -26,8 +27,36 @@ import kotlinx.coroutines.withContext
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
+import kotlin.math.max
 
-internal data class DeckState(val lowEq: Float = 0f, val midEq: Float = 0f, val highEq: Float = 0f, val filter: Float = 0f, val waveform: FloatArray = FloatArray(96), val level: Float = 0f, val activeLoopBeats: Int = 0, val hotCuesActive: List<Boolean> = listOf(false, false), val keyLock: Boolean = true, val fxType: DjEffectType = DjEffectType.NONE, val fxWet: Float = 0f, val fxParam: Float = 0.5f, val beatDivision: BeatDivision = BeatDivision.HALF, val isTransitionFxActive: Boolean = false)
+internal enum class PitchRange(val label: String, val maxDelta: Float) {
+    EIGHT("±8%", 0.08f), SIXTEEN("±16%", 0.16f), WIDE("±50%", 0.50f)
+}
+
+internal data class DeckState(
+    val lowEq: Float = 0f,
+    val midEq: Float = 0f,
+    val highEq: Float = 0f,
+    val filter: Float = 0f,
+    val waveform: FloatArray = FloatArray(96),
+    val level: Float = 0f,
+    val activeLoopBeats: Int = 0,
+    val hotCuesActive: List<Boolean> = listOf(false, false, false, false),
+    val keyLock: Boolean = true,
+    val fxType: DjEffectType = DjEffectType.NONE,
+    val fxWet: Float = 0f,
+    val fxParam: Float = 0.5f,
+    val beatDivision: BeatDivision = BeatDivision.HALF,
+    val isTransitionFxActive: Boolean = false,
+    val activeLoopBeatsFloat: Float = 0f,
+    val killLow: Boolean = false,
+    val killMid: Boolean = false,
+    val killHigh: Boolean = false,
+    val channelVolume: Float = 1f,
+    val pitchRange: PitchRange = PitchRange.SIXTEEN,
+    val slipMode: Boolean = false,
+    val pflEnabled: Boolean = false,
+)
 
 @OptIn(UnstableApi::class)
 internal class DualDeckEngine(
@@ -36,6 +65,7 @@ internal class DualDeckEngine(
     private val sources: DjMediaSourceFactory,
 ) {
     private val appContext = context.applicationContext
+    private val trackMemory = DjTrackMemory(appContext)
     private val processorA = DjDeckAudioProcessor()
     private val processorB = DjDeckAudioProcessor()
     val deckA: ExoPlayer = createDeck(true, processorA)
@@ -47,18 +77,48 @@ internal class DualDeckEngine(
     private var cueA = 0L
     private var cueB = 0L
     private var cutCurve = false
-    private val hotCuesA = LongArray(2) { -1L }
-    private val hotCuesB = LongArray(2) { -1L }
+    private val hotCuesA = LongArray(4) { -1L }
+    private val hotCuesB = LongArray(4) { -1L }
+    private var currentSongIdA: String? = null
+    private var currentSongIdB: String? = null
     private var loopStartA = -1L
     private var loopEndA = -1L
     private var loopStartB = -1L
     private var loopEndB = -1L
     private var loopBeatsA = 0
     private var loopBeatsB = 0
+    private var loopBeatsFloatA = 0f
+    private var loopBeatsFloatB = 0f
+    private var loopBpmA = 120.0
+    private var loopBpmB = 120.0
     private var previewingA = false
     private var previewingB = false
     private var bendOffsetA = 0f
     private var bendOffsetB = 0f
+    private var pitchRangeA = PitchRange.SIXTEEN
+    private var pitchRangeB = PitchRange.SIXTEEN
+    private var slipModeA = false
+    private var slipModeB = false
+    private var slipStartPosA = 0L
+    private var slipStartPosB = 0L
+    private var slipStartRealtimeA = 0L
+    private var slipStartRealtimeB = 0L
+    private var slipSpeedA = 1f
+    private var slipSpeedB = 1f
+    private var slipActiveA = false
+    private var slipActiveB = false
+    private var pflA = false
+    private var pflB = false
+    var channelVolumeA = 1f
+        private set
+    var channelVolumeB = 1f
+        private set
+    var masterVolume = 1f
+        private set
+    var splitCueEnabled = false
+        private set
+    private var xfaderA = 1f
+    private var xfaderB = 1f
     private var transitionJobA: Job? = null
     private var transitionJobB: Job? = null
     var keyLockA = true
@@ -104,9 +164,15 @@ internal class DualDeckEngine(
         }
         val openedSources = if (isA) sourcesA else sourcesB
         if (isA) {
-            cueA=0L; hotCuesA.fill(-1L); loopStartA=-1L; loopEndA=-1L; loopBeatsA=0; bendOffsetA=0f; setTempoA(1f); previewingA=false
+            currentSongIdA = song.id
+            cueA = 0L; hotCuesA.fill(-1L); loopStartA = -1L; loopEndA = -1L; loopBeatsA = 0; loopBeatsFloatA = 0f
+            bendOffsetA = 0f; setTempoA(1f); previewingA = false; slipActiveA = false
+            trackMemory.load(song.id)?.let { saved -> cueA = saved.mainCueMs; for (i in hotCuesA.indices) hotCuesA[i] = saved.hotCuesMs.getOrElse(i) { -1L } }
         } else {
-            cueB=0L; hotCuesB.fill(-1L); loopStartB=-1L; loopEndB=-1L; loopBeatsB=0; bendOffsetB=0f; setTempoB(1f); previewingB=false
+            currentSongIdB = song.id
+            cueB = 0L; hotCuesB.fill(-1L); loopStartB = -1L; loopEndB = -1L; loopBeatsB = 0; loopBeatsFloatB = 0f
+            bendOffsetB = 0f; setTempoB(1f); previewingB = false; slipActiveB = false
+            trackMemory.load(song.id)?.let { saved -> cueB = saved.mainCueMs; for (i in hotCuesB.indices) hotCuesB[i] = saved.hotCuesMs.getOrElse(i) { -1L } }
         }
         (if (isA) processorA else processorB).resetCapture()
         withContext(Dispatchers.Main.immediate) {
@@ -137,12 +203,51 @@ internal class DualDeckEngine(
         val processor = if (isA) processorA else processorB
         processor.setControls(processor.currentControls().copy(filter = value))
     }
+
+    fun toggleEqKill(isA: Boolean, band: Int) {
+        val processor = if (isA) processorA else processorB
+        val current = processor.currentControls()
+        val updated = when (band) {
+            0 -> current.copy(killLow = !current.killLow)
+            1 -> current.copy(killMid = !current.killMid)
+            2 -> current.copy(killHigh = !current.killHigh)
+            else -> return
+        }
+        processor.setControls(updated)
+    }
+    fun savedBpmFor(videoId: String): Float? = trackMemory.load(videoId)?.bpm
+
+    fun saveTrackBpm(videoId: String, bpm: Float) {
+        val existing = trackMemory.load(videoId) ?: SavedTrackMemory()
+        trackMemory.save(videoId, existing.copy(bpm = bpm))
+    }
+
+    private fun persistCues(isA: Boolean) {
+        val id = if (isA) currentSongIdA else currentSongIdB
+        if (id.isNullOrBlank()) return
+        val existing = trackMemory.load(id) ?: SavedTrackMemory()
+        trackMemory.save(id, existing.copy(
+            mainCueMs = if (isA) cueA else cueB,
+            hotCuesMs = (if (isA) hotCuesA else hotCuesB).copyOf(),
+        ))
+    }
+
     fun deckState(isA: Boolean): DeckState {
         val processor = if (isA) processorA else processorB
         val c = processor.currentControls()
         val cues = if (isA) hotCuesA else hotCuesB
         val player = if (isA) deckA else deckB
-        return DeckState(c.lowDb, c.midDb, c.highDb, c.filter, processor.waveform(), if (player.isPlaying) processor.currentLevel else 0f, if (isA) loopBeatsA else loopBeatsB, cues.map { it >= 0L }, if (isA) keyLockA else keyLockB, c.fxType, c.fxWet, c.fxParam, c.beatDivision, (if (isA) transitionJobA else transitionJobB)?.isActive == true)
+        return DeckState(
+            c.lowDb, c.midDb, c.highDb, c.filter, processor.waveform(), if (player.isPlaying) processor.currentLevel else 0f,
+            if (isA) loopBeatsA else loopBeatsB, cues.map { it >= 0L }, if (isA) keyLockA else keyLockB,
+            c.fxType, c.fxWet, c.fxParam, c.beatDivision, (if (isA) transitionJobA else transitionJobB)?.isActive == true,
+            activeLoopBeatsFloat = if (isA) loopBeatsFloatA else loopBeatsFloatB,
+            killLow = c.killLow, killMid = c.killMid, killHigh = c.killHigh,
+            channelVolume = if (isA) channelVolumeA else channelVolumeB,
+            pitchRange = if (isA) pitchRangeA else pitchRangeB,
+            slipMode = if (isA) slipModeA else slipModeB,
+            pflEnabled = if (isA) pflA else pflB,
+        )
     }
     fun setFxType(isA: Boolean, type: DjEffectType) {
         val processor = if (isA) processorA else processorB
@@ -241,7 +346,11 @@ internal class DualDeckEngine(
     fun togglePlayA() { if (deckA.isPlaying) deckA.pause() else deckA.play() }
     fun togglePlayB() { if (deckB.isPlaying) deckB.pause() else deckB.play() }
     fun setKeyLock(isA: Boolean, enabled: Boolean) { if (isA) keyLockA = enabled else keyLockB = enabled; applyPlaybackParameters(isA) }
-    private fun applyPlaybackParameters(isA: Boolean) { val speed = ((if (isA) tempoA else tempoB) + (if (isA) bendOffsetA else bendOffsetB)).coerceIn(.80f, 1.20f); val locked = if (isA) keyLockA else keyLockB; (if (isA) deckA else deckB).setPlaybackParameters(PlaybackParameters(speed, if (locked) 1f else speed)) }
+    private fun applyPlaybackParameters(isA: Boolean) {
+        val speed = ((if (isA) tempoA else tempoB) + (if (isA) bendOffsetA else bendOffsetB)).coerceIn(0.50f, 1.50f)
+        val locked = if (isA) keyLockA else keyLockB
+        (if (isA) deckA else deckB).setPlaybackParameters(PlaybackParameters(speed, if (locked) 1f else speed))
+    }
     fun previewCueStart(isA: Boolean) { val player = if (isA) deckA else deckB; val cue = if (isA) cueA else cueB; val wasPlaying = player.isPlaying; player.seekTo(cue); if (wasPlaying) player.pause() else { if (isA) previewingA = true else previewingB = true; player.play() } }
     fun previewCueRelease(isA: Boolean) { val player = if (isA) deckA else deckB; val previewing = if (isA) previewingA else previewingB; if (previewing) { player.pause(); player.seekTo(if (isA) cueA else cueB); if (isA) previewingA = false else previewingB = false } }
     fun pauseA() = deckA.pause()
@@ -249,53 +358,170 @@ internal class DualDeckEngine(
 
     fun setCrossfader(value: Float) {
         crossfader = value.coerceIn(-1f, 1f)
-        val p = (crossfader + 1f) / 2f
-        if (cutCurve) {
-            deckA.volume = if (p <= 0.15f) 1f else (1f - (p - 0.15f) / 0.85f).coerceIn(0f, 1f)
-            deckB.volume = if (p >= 0.85f) 1f else (p / 0.85f).coerceIn(0f, 1f)
-        } else {
-            val angle = p * (PI.toFloat() / 2f)
-            deckA.volume = cos(angle).coerceAtLeast(0f)
-            deckB.volume = sin(angle).coerceAtLeast(0f)
-        }
+        applyMixerGains()
     }
 
-    fun setCutCurve(enabled: Boolean) { cutCurve = enabled; setCrossfader(crossfader) }
+    fun setCutCurve(enabled: Boolean) { cutCurve = enabled; applyMixerGains() }
+
+    fun setChannelVolume(isA: Boolean, value: Float) {
+        if (isA) channelVolumeA = value.coerceIn(0f, 1f) else channelVolumeB = value.coerceIn(0f, 1f)
+        applyMixerGains()
+    }
+
+    fun setMasterVolume(value: Float) {
+        masterVolume = value.coerceIn(0f, 1f)
+        applyMixerGains()
+    }
+
+    fun setSplitCue(enabled: Boolean) {
+        splitCueEnabled = enabled
+        applyMixerGains()
+    }
+
+    fun setPfl(isA: Boolean, enabled: Boolean) {
+        if (isA) pflA = enabled else pflB = enabled
+        applyMixerGains()
+    }
+
+    private fun applyMixerGains() {
+        val p = (crossfader + 1f) / 2f
+        if (cutCurve) {
+            xfaderA = if (p <= 0.15f) 1f else (1f - (p - 0.15f) / 0.85f).coerceIn(0f, 1f)
+            xfaderB = if (p >= 0.85f) 1f else (p / 0.85f).coerceIn(0f, 1f)
+        } else {
+            val angle = p * (PI.toFloat() / 2f)
+            xfaderA = cos(angle).coerceAtLeast(0f)
+            xfaderB = sin(angle).coerceAtLeast(0f)
+        }
+        val gainA = (masterVolume * channelVolumeA * xfaderA).coerceIn(0f, 1f)
+        val gainB = (masterVolume * channelVolumeB * xfaderB).coerceIn(0f, 1f)
+        processorA.setControls(processorA.currentControls().copy(splitCueMode = splitCueEnabled, masterChannelGain = if (splitCueEnabled) gainA else 1f, pflEnabled = pflA))
+        processorB.setControls(processorB.currentControls().copy(splitCueMode = splitCueEnabled, masterChannelGain = if (splitCueEnabled) gainB else 1f, pflEnabled = pflB))
+        if (splitCueEnabled) {
+            deckA.volume = 1f
+            deckB.volume = 1f
+        } else {
+            deckA.volume = gainA
+            deckB.volume = gainB
+        }
+    }
     fun seekA(position: Long) = deckA.seekTo(position.coerceAtLeast(0L))
     fun seekB(position: Long) = deckB.seekTo(position.coerceAtLeast(0L))
     fun bendA(delta: Float) { bendOffsetA = if (delta == 0f) 0f else (bendOffsetA + delta).coerceIn(-.2f,.2f); applyPlaybackParameters(true) }
     fun bendB(delta: Float) { bendOffsetB = if (delta == 0f) 0f else (bendOffsetB + delta).coerceIn(-.2f,.2f); applyPlaybackParameters(false) }
     fun setTempoA(value: Float) {
-        tempoA = value.coerceIn(0.80f, 1.20f)
+        tempoA = value.coerceIn(1f - pitchRangeA.maxDelta, 1f + pitchRangeA.maxDelta)
         applyPlaybackParameters(true)
     }
     fun setTempoB(value: Float) {
-        tempoB = value.coerceIn(0.80f, 1.20f)
+        tempoB = value.coerceIn(1f - pitchRangeB.maxDelta, 1f + pitchRangeB.maxDelta)
         applyPlaybackParameters(false)
     }
-    fun setCueA() { cueA = deckA.currentPosition.coerceAtLeast(0L) }
-    fun setCueB() { cueB = deckB.currentPosition.coerceAtLeast(0L) }
+    fun setPitchRange(isA: Boolean, range: PitchRange) {
+        if (isA) { pitchRangeA = range; setTempoA(tempoA) } else { pitchRangeB = range; setTempoB(tempoB) }
+    }
+    fun setNudge(isA: Boolean, direction: Int) {
+        val offset = when (direction.coerceIn(-1, 1)) { -1 -> -0.03f; 1 -> 0.03f; else -> 0f }
+        if (isA) bendOffsetA = offset else bendOffsetB = offset
+        applyPlaybackParameters(isA)
+    }
+    fun setCueA() { cueA = deckA.currentPosition.coerceAtLeast(0L); persistCues(true) }
+    fun setCueB() { cueB = deckB.currentPosition.coerceAtLeast(0L); persistCues(false) }
     fun triggerCueA() { deckA.seekTo(cueA); deckA.play() }
     fun triggerCueB() { deckB.seekTo(cueB); deckB.play() }
 
     fun hotCue(isA: Boolean, pad: Int) {
         val player = if (isA) deckA else deckB
         val cues = if (isA) hotCuesA else hotCuesB
-        if (cues[pad] < 0L) cues[pad] = player.currentPosition.coerceAtLeast(0L)
-        else { player.seekTo(cues[pad]); player.play() }
+        if (pad !in cues.indices) return
+        if (cues[pad] < 0L) {
+            cues[pad] = player.currentPosition.coerceAtLeast(0L)
+            persistCues(isA)
+        } else {
+            player.seekTo(cues[pad]); player.play()
+        }
     }
-    fun clearHotCue(isA: Boolean, pad: Int) { (if (isA) hotCuesA else hotCuesB)[pad] = -1L }
+    fun clearHotCue(isA: Boolean, pad: Int) {
+        val cues = if (isA) hotCuesA else hotCuesB
+        if (pad in cues.indices) { cues[pad] = -1L; persistCues(isA) }
+    }
     fun toggleLoop(isA: Boolean, bpm: Double, beats: Int) {
         val player = if (isA) deckA else deckB
-        if (isA && loopStartA >= 0L) { loopStartA = -1L; loopEndA = -1L; loopBeatsA = 0; return }
-        if (!isA && loopStartB >= 0L) { loopStartB = -1L; loopEndB = -1L; loopBeatsB = 0; return }
+        if ((if (isA) loopStartA else loopStartB) >= 0L) { exitLoop(isA); return }
         val start = player.currentPosition.coerceAtLeast(0L)
-        val end = start + (60_000.0 / bpm.coerceIn(60.0, 200.0) * beats).toLong()
-        if (isA) { loopStartA = start; loopEndA = end; loopBeatsA = beats } else { loopStartB = start; loopEndB = end; loopBeatsB = beats }
+        val safeBpm = bpm.coerceIn(60.0, 200.0)
+        val safeBeats = beats.toFloat().coerceIn(0.25f, 16f)
+        val end = start + (60_000.0 / safeBpm * safeBeats).toLong()
+        if (isA) {
+            loopStartA = start; loopEndA = end; loopBeatsA = safeBeats.toInt(); loopBeatsFloatA = safeBeats; loopBpmA = safeBpm
+        } else {
+            loopStartB = start; loopEndB = end; loopBeatsB = safeBeats.toInt(); loopBeatsFloatB = safeBeats; loopBpmB = safeBpm
+        }
+    }
+
+    private fun resizeLoop(isA: Boolean, factor: Float) {
+        val start = if (isA) loopStartA else loopStartB
+        val end = if (isA) loopEndA else loopEndB
+        val beats = if (isA) loopBeatsFloatA else loopBeatsFloatB
+        if (start < 0L || end <= start || beats <= 0f) return
+        val nextBeats = (beats * factor).coerceIn(0.25f, 16f)
+        val nextDuration = ((end - start) * (nextBeats / beats)).toLong().coerceAtLeast(1L)
+        if (isA) { loopBeatsFloatA = nextBeats; loopBeatsA = nextBeats.toInt(); loopEndA = start + nextDuration }
+        else { loopBeatsFloatB = nextBeats; loopBeatsB = nextBeats.toInt(); loopEndB = start + nextDuration }
+    }
+
+    fun halveLoop(isA: Boolean) = resizeLoop(isA, 0.5f)
+    fun doubleLoop(isA: Boolean) = resizeLoop(isA, 2f)
+    fun exitLoop(isA: Boolean) {
+        if (isA) { loopStartA = -1L; loopEndA = -1L; loopBeatsA = 0; loopBeatsFloatA = 0f }
+        else { loopStartB = -1L; loopEndB = -1L; loopBeatsB = 0; loopBeatsFloatB = 0f }
+    }
+
+    fun beatJump(isA: Boolean, bpm: Double, beats: Float) {
+        val player = if (isA) deckA else deckB
+        val duration = player.duration.takeIf { it > 0L } ?: Long.MAX_VALUE
+        val delta = (60_000.0 / bpm.coerceIn(60.0, 200.0) * beats).toLong()
+        val target = (player.currentPosition + delta).coerceIn(0L, duration)
+        player.seekTo(target)
     }
     fun tickLoops() {
         if (loopStartA >= 0L && deckA.currentPosition >= loopEndA) deckA.seekTo(loopStartA)
         if (loopStartB >= 0L && deckB.currentPosition >= loopEndB) deckB.seekTo(loopStartB)
+    }
+
+    fun setSlipMode(isA: Boolean, enabled: Boolean) {
+        if (isA) { slipModeA = enabled; if (!enabled) slipActiveA = false }
+        else { slipModeB = enabled; if (!enabled) slipActiveB = false }
+    }
+
+    fun beginSlipAction(isA: Boolean) {
+        val player = if (isA) deckA else deckB
+        if (!(if (isA) slipModeA else slipModeB) || !player.isPlaying) return
+        if (isA) {
+            slipStartPosA = player.currentPosition.coerceAtLeast(0L)
+            slipStartRealtimeA = SystemClock.elapsedRealtime()
+            slipSpeedA = (tempoA + bendOffsetA).coerceIn(0.5f, 1.5f)
+            slipActiveA = true
+        } else {
+            slipStartPosB = player.currentPosition.coerceAtLeast(0L)
+            slipStartRealtimeB = SystemClock.elapsedRealtime()
+            slipSpeedB = (tempoB + bendOffsetB).coerceIn(0.5f, 1.5f)
+            slipActiveB = true
+        }
+    }
+
+    fun endSlipAction(isA: Boolean) {
+        val active = if (isA) slipActiveA else slipActiveB
+        if (!active) return
+        val player = if (isA) deckA else deckB
+        val startPos = if (isA) slipStartPosA else slipStartPosB
+        val startTime = if (isA) slipStartRealtimeA else slipStartRealtimeB
+        val speed = if (isA) slipSpeedA else slipSpeedB
+        val elapsed = (SystemClock.elapsedRealtime() - startTime).coerceAtLeast(0L)
+        val duration = player.duration.takeIf { it > 0L } ?: Long.MAX_VALUE
+        val target = (startPos + (elapsed * speed).toLong()).coerceIn(0L, duration)
+        player.seekTo(target)
+        if (isA) slipActiveA = false else slipActiveB = false
     }
     fun stopDecks() {
         cancelDeckTransition(true)
@@ -307,8 +533,11 @@ internal class DualDeckEngine(
         resourceA = null; resourceB = null
         processorA.resetCapture(); processorB.resetCapture()
         cueA = 0L; cueB = 0L
+        currentSongIdA = null; currentSongIdB = null
         hotCuesA.fill(-1L); hotCuesB.fill(-1L)
-        loopStartA = -1L; loopEndA = -1L; loopStartB = -1L; loopEndB = -1L; loopBeatsA = 0; loopBeatsB = 0
+        loopStartA = -1L; loopEndA = -1L; loopStartB = -1L; loopEndB = -1L
+        loopBeatsA = 0; loopBeatsB = 0; loopBeatsFloatA = 0f; loopBeatsFloatB = 0f
+        slipActiveA = false; slipActiveB = false
         setTempoA(1f); setTempoB(1f); setCrossfader(0f)
     }
 
