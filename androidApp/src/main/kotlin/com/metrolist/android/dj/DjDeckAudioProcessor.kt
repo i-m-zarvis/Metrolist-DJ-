@@ -288,6 +288,14 @@ internal class DjDeckAudioProcessor : BaseAudioProcessor() {
                 rollBuffer[0][j] = rollRecord[0][index]
                 rollBuffer[1][j] = rollRecord[1][index]
             }
+            val crossfadeFrames = minOf(rollLength / 4, max(1, sampleRate / 200))
+            for (j in 0 until crossfadeFrames) {
+                val tail = rollLength - crossfadeFrames + j
+                val blend = (j + 1).toFloat() / (crossfadeFrames + 1)
+                for (ch in 0..1) {
+                    rollBuffer[ch][tail] = rollBuffer[ch][tail] * (1f - blend) + rollBuffer[ch][j] * blend
+                }
+            }
             rollRead = 0
             rollDivision = c.beatDivision
             rollBpm = bpm
@@ -296,7 +304,6 @@ internal class DjDeckAudioProcessor : BaseAudioProcessor() {
         rollActive = rollShouldBeActive
 
         val out = replaceOutputBuffer(size)
-        val shorts = inputBuffer.asShortBuffer()
         val n = size / 2
         var sum = 0.0
         var frames = 0
@@ -312,7 +319,7 @@ internal class DjDeckAudioProcessor : BaseAudioProcessor() {
         val echoCut = c.fxType == DjEffectType.ECHO && c.echoOutDryCut
 
         for (i in 0 until n) {
-            val raw = shorts.get(i).toDouble() / 32768.0
+            val raw = inputBuffer.getShort(inputBuffer.position() + i * 2).toDouble() / 32768.0
             val ch = if (channelCount == 2) i and 1 else 0
             var x = low[ch].process(raw)
             x = mid[ch].process(x)
