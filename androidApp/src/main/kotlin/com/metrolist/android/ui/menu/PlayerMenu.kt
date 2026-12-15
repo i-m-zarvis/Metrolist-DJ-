@@ -332,7 +332,7 @@ fun PlayerMenu(
                                 PlayerMenuActionGroup(
                                     actions = listOf(
                                         PlayerMenuAction(
-                                            icon = MetrolistIcons.Default.QueueMusic,
+                                            icon = MetrolistIcons.Outlined.Info,
                                             title = "DJ Mode",
                                             description = "Open the two-deck DJ mixer",
                                             onClick = { DjMixerNavigation.open() },
