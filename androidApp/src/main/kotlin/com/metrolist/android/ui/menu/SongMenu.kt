@@ -23,7 +23,7 @@ import androidx.compose.ui.platform.LocalContext
 import com.metrolist.android.LocalListenTogetherManager
 import com.metrolist.android.LocalPlaylistAdder
 import com.metrolist.android.listentogether.AndroidListenTogetherManager
-import com.metrolist.android.dj.DjMixerViewModel
+import com.metrolist.android.dj.DjMixerSession
 import com.metrolist.android.playback.PlayerConnection
 import com.metrolist.android.utils.startActivitySafely
 import com.metrolist.shared.db.MusicDatabase
@@ -63,7 +63,6 @@ import org.jetbrains.compose.resources.getString
 import org.jetbrains.compose.resources.pluralStringResource
 import org.jetbrains.compose.resources.stringResource
 import org.koin.compose.koinInject
-import org.koin.compose.viewmodel.koinViewModel
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -101,7 +100,6 @@ fun SongMenu(
     val shareSongText = stringResource(Res.string.share_song)
     val database: MusicDatabase = koinInject()
     val playerConnection: PlayerConnection = koinInject()
-    val djMixer: DjMixerViewModel = koinViewModel()
     val downloadAction = rememberMediaDownloadAction(song, onDismiss, onDownload)
     val speedDialToggle = rememberSpeedDialToggle(song)
     val addToPlaylist = LocalPlaylistAdder.current
@@ -224,15 +222,15 @@ fun SongMenu(
                     },
                 ) + listOf(
                     PlayerMenuAction(Icons.Outlined.PlayArrow, "Load to DJ Deck A", "Load this track into Deck A") {
-                        djMixer.loadA(song)
+                        DjMixerSession.loadA(song)
                         onDismiss()
                     },
                     PlayerMenuAction(Icons.Outlined.Add, "Load to DJ Deck B", "Load this track into Deck B") {
-                        djMixer.loadB(song)
+                        DjMixerSession.loadB(song)
                         onDismiss()
                     },
                     PlayerMenuAction(Icons.Outlined.QueueMusic, "Add to DJ Queue", "Add this track to the DJ queue") {
-                        djMixer.addToQueue(song)
+                        DjMixerSession.enqueue(song)
                         onDismiss()
                     },
                 ) + additionalActions,
