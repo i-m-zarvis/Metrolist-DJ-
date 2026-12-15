@@ -221,7 +221,7 @@ fun SongMenu(
                         DjMixerSession.loadA(song)
                         onDismiss()
                     },
-                    PlayerMenuAction(MetrolistIcons.Outlined.Add, "Load to DJ Deck B", "Load this track into Deck B") {
+                    PlayerMenuAction(MetrolistIcons.Filled.Add, "Load to DJ Deck B", "Load this track into Deck B") {
                         DjMixerSession.loadB(song)
                         onDismiss()
                     },
