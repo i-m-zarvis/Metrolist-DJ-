@@ -53,6 +53,7 @@ import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.systemGestureExclusion
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -506,7 +507,7 @@ fun MetrolistApp(
         val navigator = remember(navigationState) { Navigator(navigationState) }
         if (DjMixerNavigation.isOpen) {
             Dialog(onDismissRequest = DjMixerNavigation::close) {
-                Surface(shape = CircleShape, color = MaterialTheme.colorScheme.surface) {
+                Surface(shape = RoundedCornerShape(28.dp), color = MaterialTheme.colorScheme.surface) {
                     DjMixerScreen(onClose = DjMixerNavigation::close)
                 }
             }
