@@ -17,13 +17,14 @@ internal class AutoMixController(
     private val onProgress: (Float) -> Unit = {},
 ) {
     private var job: Job? = null
-    fun start(duration: AutoMixDuration = AutoMixDuration.EIGHT) {
+    fun start(duration: AutoMixDuration = AutoMixDuration.EIGHT, preloadIncoming: suspend () -> Unit = {}) {
         stop()
         job = scope.launch {
             val outgoing = engine.deckA
             val incoming = engine.deckB
             while (isActive && outgoing.duration > 0L &&
                 outgoing.duration - outgoing.currentPosition > 22_000L) delay(250L)
+            preloadIncoming()
             incoming.play()
             val total = duration.seconds * 1_000L
             val frame = 1_000L / 60L
