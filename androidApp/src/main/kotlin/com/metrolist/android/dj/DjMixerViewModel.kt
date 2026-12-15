@@ -111,7 +111,7 @@ internal class DjMixerViewModel(
     fun playA() = engine.togglePlayA(); fun playB() = engine.togglePlayB()
     fun previewCueStart(isA:Boolean) = engine.previewCueStart(isA); fun previewCueRelease(isA:Boolean) = engine.previewCueRelease(isA)
     fun cueA() = engine.triggerCueA(); fun cueB() = engine.triggerCueB(); fun setCueA() = engine.setCueA(); fun setCueB() = engine.setCueB()
-    fun tapBpm(isA:Boolean) { tapTempo.tap()?.let { tappedBpm=it.toFloat(); mutableState.value=if(isA)state.value.copy(bpmA=it.toFloat()) else state.value.copy(bpmB=it.toFloat()); if(isA && state.value.bpmB!=null)engine.syncDeck(false,state.value.bpmB!!.toDouble(),it) else if(!isA && state.value.bpmA!=null)engine.syncDeck(true,state.value.bpmA!!.toDouble(),it) } }
+    fun tapBpm(isA:Boolean) { tapTempo.tap()?.let { tappedBpm=it; mutableState.value=if(isA)state.value.copy(bpmA=it.toFloat()) else state.value.copy(bpmB=it.toFloat()); if(isA && state.value.bpmB!=null)engine.syncDeck(false,state.value.bpmB!!.toDouble(),it) else if(!isA && state.value.bpmA!=null)engine.syncDeck(true,state.value.bpmA!!.toDouble(),it) } }
     fun syncDeck(isA:Boolean) { val a=state.value.bpmA; val b=state.value.bpmB; if(a!=null&&b!=null) engine.syncDeck(!isA, if(isA)b.toDouble() else a.toDouble(), if(isA)a.toDouble() else b.toDouble()) }
     fun nudgeBpm(isA:Boolean,delta:Float) { if(isA)engine.bendA(delta) else engine.bendB(delta) }
     fun toggleKeyLock(isA:Boolean) { engine.setKeyLock(isA, !(if(isA)state.value.deckAState.keyLock else state.value.deckBState.keyLock)) }
