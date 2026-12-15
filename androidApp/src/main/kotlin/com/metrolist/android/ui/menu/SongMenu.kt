@@ -63,6 +63,7 @@ import org.jetbrains.compose.resources.getString
 import org.jetbrains.compose.resources.pluralStringResource
 import org.jetbrains.compose.resources.stringResource
 import org.koin.compose.koinInject
+import org.koin.androidx.compose.koinViewModel
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -100,7 +101,7 @@ fun SongMenu(
     val shareSongText = stringResource(Res.string.share_song)
     val database: MusicDatabase = koinInject()
     val playerConnection: PlayerConnection = koinInject()
-    val djMixer: DjMixerViewModel = koinInject()
+    val djMixer: DjMixerViewModel = koinViewModel()
     val downloadAction = rememberMediaDownloadAction(song, onDismiss, onDownload)
     val speedDialToggle = rememberSpeedDialToggle(song)
     val addToPlaylist = LocalPlaylistAdder.current
