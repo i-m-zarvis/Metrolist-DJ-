@@ -108,7 +108,7 @@ internal class DjMixerViewModel(
     fun syncToTappedTempo(deckBpm: Double) { bpm?.let { engine.syncBToA(deckBpm, it) } }
     fun setAutoMix(enabled: Boolean, duration: AutoMixDuration = state.value.autoMixDuration) {
         if (enabled) {
-            autoMix.start(duration) {
+            autoMix.start(duration, preloadIncoming = {
                 if (mutableState.value.deckBSong == null) {
                     val next = mutableState.value.queue.firstOrNull()
                     if (next != null) {
@@ -116,7 +116,7 @@ internal class DjMixerViewModel(
                         mutableState.value = mutableState.value.copy(deckBSong = next)
                     }
                 }
-            }
+            })
         } else {
             autoMix.stop()
         }
