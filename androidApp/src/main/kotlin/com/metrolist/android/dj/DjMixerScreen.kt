@@ -50,9 +50,9 @@ internal fun DjMixerScreen(onClose: () -> Unit, viewModel: DjMixerViewModel = ko
             viewModel.setCrossfader(it)
         }, valueRange = -1f..1f)
         Text("A                         CENTER                         B")
-        Text("Deck A tempo ${(state.tempoA * 100).toInt()}%")
+        Text("Deck A tempo ${(state.tempoA * 100).toInt()}% · KEY LOCK ON")
         Slider(value = state.tempoA, onValueChange = viewModel::setTempoA, valueRange = 0.8f..1.2f)
-        Text("Deck B tempo ${(state.tempoB * 100).toInt()}%")
+        Text("Deck B tempo ${(state.tempoB * 100).toInt()}% · KEY LOCK ON")
         Slider(value = state.tempoB, onValueChange = viewModel::setTempoB, valueRange = 0.8f..1.2f)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(onClick = { viewModel.tapTempo() }) { Text("Tap Tempo") }
