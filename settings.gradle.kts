@@ -23,6 +23,9 @@ dependencyResolutionManagement {
         mavenCentral()
         maven {
             setUrl("https://mvn.0110.be/releases")
+            content {
+                includeGroup("be.tarsos.dsp")
+            }
         }
         maven {
             setUrl("https://jitpack.io")
