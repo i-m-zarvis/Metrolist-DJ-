@@ -148,6 +148,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.compose.currentStateAsState
 import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.navigation3.runtime.NavEntry
 import androidx.navigation3.runtime.NavKey
 import androidx.navigation3.runtime.entryProvider
@@ -506,8 +507,11 @@ fun MetrolistApp(
         SideEffect { startupPresentation?.homeRequired = currentRoute == Screen.Home }
         val navigator = remember(navigationState) { Navigator(navigationState) }
         if (DjMixerNavigation.isOpen) {
-            Dialog(onDismissRequest = DjMixerNavigation::close) {
-                Surface(shape = RoundedCornerShape(28.dp), color = MaterialTheme.colorScheme.surface) {
+            Dialog(
+                onDismissRequest = DjMixerNavigation::close,
+                properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
+            ) {
+                Surface(modifier = Modifier.fillMaxSize(), color = Color(0xFF080A0F)) {
                     DjMixerScreen(onClose = DjMixerNavigation::close)
                 }
             }
