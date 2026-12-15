@@ -16,13 +16,18 @@ import com.metrolist.shared.model.SongItem
 import com.metrolist.shared.playback.SeekableMediaSource
 import com.metrolist.shared.youtube.playback.PlaybackResource
 import com.metrolist.shared.youtube.playback.StreamResolver
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
 
-internal data class DeckState(val lowEq: Float = 0f, val midEq: Float = 0f, val highEq: Float = 0f, val filter: Float = 0f, val waveform: FloatArray = FloatArray(96), val level: Float = 0f, val activeLoopBeats: Int = 0, val hotCuesActive: List<Boolean> = listOf(false, false), val keyLock: Boolean = true)
+internal data class DeckState(val lowEq: Float = 0f, val midEq: Float = 0f, val highEq: Float = 0f, val filter: Float = 0f, val waveform: FloatArray = FloatArray(96), val level: Float = 0f, val activeLoopBeats: Int = 0, val hotCuesActive: List<Boolean> = listOf(false, false), val keyLock: Boolean = true, val fxType: DjEffectType = DjEffectType.NONE, val fxWet: Float = 0f, val fxParam: Float = 0.5f, val beatDivision: BeatDivision = BeatDivision.HALF, val isTransitionFxActive: Boolean = false)
 
 @OptIn(UnstableApi::class)
 internal class DualDeckEngine(
@@ -54,6 +59,8 @@ internal class DualDeckEngine(
     private var previewingB = false
     private var bendOffsetA = 0f
     private var bendOffsetB = 0f
+    private var transitionJobA: Job? = null
+    private var transitionJobB: Job? = null
     var keyLockA = true
         private set
     var keyLockB = true
@@ -90,6 +97,8 @@ internal class DualDeckEngine(
     suspend fun loadDeckB(song: SongItem, autoplay: Boolean = false) = load(song, deckB, false, autoplay)
 
     private suspend fun load(song: SongItem, player: ExoPlayer, isA: Boolean, autoplay: Boolean) {
+        cancelDeckTransition(isA)
+        clearFx(isA)
         val resource = withContext(Dispatchers.IO) {
             resolver.resolve(song.id, ContentHints(), AudioQuality.AUTO, song)
         }
@@ -133,8 +142,97 @@ internal class DualDeckEngine(
         val c = processor.currentControls()
         val cues = if (isA) hotCuesA else hotCuesB
         val player = if (isA) deckA else deckB
-        return DeckState(c.lowDb, c.midDb, c.highDb, c.filter, processor.waveform(), if (player.isPlaying) processor.currentLevel else 0f, if (isA) loopBeatsA else loopBeatsB, cues.map { it >= 0L }, if (isA) keyLockA else keyLockB)
+        return DeckState(c.lowDb, c.midDb, c.highDb, c.filter, processor.waveform(), if (player.isPlaying) processor.currentLevel else 0f, if (isA) loopBeatsA else loopBeatsB, cues.map { it >= 0L }, if (isA) keyLockA else keyLockB, c.fxType, c.fxWet, c.fxParam, c.beatDivision, (if (isA) transitionJobA else transitionJobB)?.isActive == true)
     }
+    fun setFxType(isA: Boolean, type: DjEffectType) {
+        val processor = if (isA) processorA else processorB
+        processor.setControls(processor.currentControls().copy(fxType = type))
+    }
+    fun setFxPad(isA: Boolean, paramX: Float, wetY: Float) {
+        val processor = if (isA) processorA else processorB
+        processor.setControls(processor.currentControls().copy(fxParam = paramX.coerceIn(0f, 1f), fxWet = wetY.coerceIn(0f, 1f)))
+    }
+    fun setFxBeatDivision(isA: Boolean, division: BeatDivision) {
+        val processor = if (isA) processorA else processorB
+        processor.setControls(processor.currentControls().copy(beatDivision = division))
+    }
+    fun clearFx(isA: Boolean) {
+        val processor = if (isA) processorA else processorB
+        processor.setControls(processor.currentControls().copy(fxType = DjEffectType.NONE, fxWet = 0f, echoOutDryCut = false))
+    }
+    fun updateEffectiveBpm(isA: Boolean, detectedBpm: Float) {
+        val processor = if (isA) processorA else processorB
+        val tempo = if (isA) tempoA else tempoB
+        processor.setControls(processor.currentControls().copy(effectiveBpm = (detectedBpm * tempo).coerceIn(30f, 300f)))
+    }
+
+    private fun cancelDeckTransition(isA: Boolean) {
+        if (isA) {
+            transitionJobA?.cancel()
+            transitionJobA = null
+        } else {
+            transitionJobB?.cancel()
+            transitionJobB = null
+        }
+        clearFx(isA)
+    }
+
+    fun triggerVinylBrake(isA: Boolean, scope: CoroutineScope) {
+        val player = if (isA) deckA else deckB
+        if (!player.isPlaying) return
+        cancelDeckTransition(isA)
+        val savedKeyLock = if (isA) keyLockA else keyLockB
+        val savedTempo = if (isA) tempoA else tempoB
+        if (isA) keyLockA = false else keyLockB = false
+        val job = scope.launch {
+            try {
+                val steps = 28
+                for (step in 1..steps) {
+                    delay(25L)
+                    if (!isActive) break
+                    val speed = 1f - (1f - 0.06f) * (step.toFloat() / steps)
+                    player.setPlaybackParameters(PlaybackParameters(speed, speed))
+                }
+                if (isActive) player.pause()
+            } finally {
+                if (isA) {
+                    keyLockA = savedKeyLock
+                    tempoA = savedTempo
+                } else {
+                    keyLockB = savedKeyLock
+                    tempoB = savedTempo
+                }
+                applyPlaybackParameters(isA)
+            }
+        }
+        if (isA) transitionJobA = job else transitionJobB = job
+    }
+
+    fun triggerEchoOut(isA: Boolean, scope: CoroutineScope) {
+        val player = if (isA) deckA else deckB
+        if (!player.isPlaying) return
+        cancelDeckTransition(isA)
+        val processor = if (isA) processorA else processorB
+        processor.setControls(
+            processor.currentControls().copy(
+                fxType = DjEffectType.ECHO,
+                beatDivision = BeatDivision.HALF,
+                fxWet = 0.78f,
+                fxParam = 0.68f,
+                echoOutDryCut = true,
+            ),
+        )
+        val job = scope.launch {
+            try {
+                delay(1_800L)
+                if (isActive) player.pause()
+            } finally {
+                clearFx(isA)
+            }
+        }
+        if (isA) transitionJobA = job else transitionJobB = job
+    }
+
     fun waveform(isA: Boolean): FloatArray = (if (isA) processorA else processorB).waveform()
     fun capturedMonoPcm(isA: Boolean): FloatArray = (if (isA) processorA else processorB).capturedMonoPcm()
 
@@ -200,6 +298,8 @@ internal class DualDeckEngine(
         if (loopStartB >= 0L && deckB.currentPosition >= loopEndB) deckB.seekTo(loopStartB)
     }
     fun stopDecks() {
+        cancelDeckTransition(true)
+        cancelDeckTransition(false)
         deckA.pause(); deckB.pause()
         deckA.clearMediaItems(); deckB.clearMediaItems()
         (sourcesA + sourcesB).forEach { runCatching { it.close() } }
