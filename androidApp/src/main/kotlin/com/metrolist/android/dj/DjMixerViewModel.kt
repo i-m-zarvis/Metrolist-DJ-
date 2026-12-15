@@ -62,8 +62,6 @@ internal class DjMixerViewModel(
                 val pending = synchronized(DjMixerSession.pendingQueue) { DjMixerSession.pendingQueue.toList().also { DjMixerSession.pendingQueue.clear() } }
                 if (pending.isNotEmpty()) mutableState.value = mutableState.value.copy(queue = mutableState.value.queue + pending)
                 engine.tickLoops()
-                refreshEffectiveBpm(true)
-                refreshEffectiveBpm(false)
                 mutableState.value = mutableState.value.copy(
                     positionA = engine.deckA.currentPosition.coerceAtLeast(0L), positionB = engine.deckB.currentPosition.coerceAtLeast(0L),
                     durationA = engine.deckA.duration.coerceAtLeast(0L), durationB = engine.deckB.duration.coerceAtLeast(0L),
