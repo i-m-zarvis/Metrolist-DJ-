@@ -190,7 +190,7 @@ internal class DualDeckEngine(
                 for (step in 1..steps) {
                     delay(25L)
                     if (!isActive) break
-                    val speed = 1f - (1f - 0.06f) * (step.toFloat() / steps)
+                    val speed = (savedTempo - (savedTempo - 0.06f) * (step.toFloat() / steps)).coerceAtLeast(0.06f)
                     player.setPlaybackParameters(PlaybackParameters(speed, speed))
                 }
                 if (isActive) player.pause()
