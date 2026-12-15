@@ -77,7 +77,7 @@ internal class DjMixerViewModel(
         }.onFailure { mutableState.value = mutableState.value.copy(error = it.message ?: "Deck failed to load") }
     }
 
-    private fun startBpmLookup(song: SongItem, isA: Boolean) {
+    private fun startBpmLookup(song: SongItem, isA: Boolean): Job {
         val old = if (isA) lookupA else lookupB
         old?.cancel()
         val job = viewModelScope.launch {
@@ -95,6 +95,7 @@ internal class DjMixerViewModel(
             if (fallback != null) mutableState.value = if (isA) mutableState.value.copy(bpmA = fallback) else mutableState.value.copy(bpmB = fallback)
         }
         if (isA) lookupA = job else lookupB = job
+        return job
     }
 
     fun addToQueue(song: SongItem) { mutableState.value = mutableState.value.copy(queue = mutableState.value.queue + song) }
@@ -110,7 +111,7 @@ internal class DjMixerViewModel(
     fun playA() = engine.togglePlayA(); fun playB() = engine.togglePlayB()
     fun previewCueStart(isA:Boolean) = engine.previewCueStart(isA); fun previewCueRelease(isA:Boolean) = engine.previewCueRelease(isA)
     fun cueA() = engine.triggerCueA(); fun cueB() = engine.triggerCueB(); fun setCueA() = engine.setCueA(); fun setCueB() = engine.setCueB()
-    fun tapBpm(isA:Boolean) { tapTempo.tap()?.let { tappedBpm=it; val songBpm=if(isA)state.value.bpmA else state.value.bpmB; if(songBpm!=null)syncDeck(isA) } }
+    fun tapBpm(isA:Boolean) { tapTempo.tap()?.let { tappedBpm=it.toFloat(); mutableState.value=if(isA)state.value.copy(bpmA=it.toFloat()) else state.value.copy(bpmB=it.toFloat()); if(isA && state.value.bpmB!=null)engine.syncDeck(false,state.value.bpmB!!.toDouble(),it) else if(!isA && state.value.bpmA!=null)engine.syncDeck(true,state.value.bpmA!!.toDouble(),it) } }
     fun syncDeck(isA:Boolean) { val a=state.value.bpmA; val b=state.value.bpmB; if(a!=null&&b!=null) engine.syncDeck(!isA, if(isA)b.toDouble() else a.toDouble(), if(isA)a.toDouble() else b.toDouble()) }
     fun nudgeBpm(isA:Boolean,delta:Float) { if(isA)engine.bendA(delta) else engine.bendB(delta) }
     fun toggleKeyLock(isA:Boolean) { engine.setKeyLock(isA, !(if(isA)state.value.deckAState.keyLock else state.value.deckBState.keyLock)) }
@@ -127,8 +128,8 @@ internal class DjMixerViewModel(
                 val next=state.value.queue.firstOrNull() ?: return@start
                 if(incomingA) { engine.loadDeckA(next); mutableState.value=state.value.copy(deckASong=next) }
                 else { engine.loadDeckB(next); mutableState.value=state.value.copy(deckBSong=next) }
-                startBpmLookup(next,incomingA)
                 if(incomingA) engine.playA() else engine.playB()
+                startBpmLookup(next,incomingA).join()
             },
             outgoingBpm = { isA -> if(isA)state.value.bpmA else state.value.bpmB },
             incomingBpm = { isA -> if(isA)state.value.bpmA else state.value.bpmB },

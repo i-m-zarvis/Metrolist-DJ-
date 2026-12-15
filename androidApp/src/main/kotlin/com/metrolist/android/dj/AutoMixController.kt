@@ -36,6 +36,7 @@ internal class AutoMixController(private val engine:DualDeckEngine,private val s
                 delay(1_500L)
                 val source=incomingBpm(incomingA); val target=outgoingBpm(outgoingA)
                 if(source!=null&&target!=null) engine.syncDeck(incomingA, source.toDouble(), target.toDouble())
+                if(autoBassSwap) engine.setEq(incomingA,low=-20f)
                 inc.play()
                 val total=duration.seconds*1000L; var elapsed=0L; var swapped=false
                 while(isActive && enabled() && elapsed<total) {
