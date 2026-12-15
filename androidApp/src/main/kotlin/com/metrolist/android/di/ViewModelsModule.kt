@@ -40,7 +40,7 @@ val viewModelsModule =
 
         single { DjMediaSourceFactory(androidContext(), GlobalYouTube.client) }
         single { DualDeckEngine(androidContext(), get<StreamResolver>(), get()) }
-        single { AutoMixController(get(), get<CoroutineScope>()) }
+        single { AutoMixController(get(), CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)) }
         viewModel { DjMixerViewModel(get(), get()) }
 
 
