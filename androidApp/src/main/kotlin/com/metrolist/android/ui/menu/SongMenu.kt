@@ -15,10 +15,15 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.PlayArrow
+import androidx.compose.material.icons.outlined.QueueMusic
 import androidx.compose.ui.platform.LocalContext
 import com.metrolist.android.LocalListenTogetherManager
 import com.metrolist.android.LocalPlaylistAdder
 import com.metrolist.android.listentogether.AndroidListenTogetherManager
+import com.metrolist.android.dj.DjMixerViewModel
 import com.metrolist.android.playback.PlayerConnection
 import com.metrolist.android.utils.startActivitySafely
 import com.metrolist.shared.db.MusicDatabase
@@ -95,6 +100,7 @@ fun SongMenu(
     val shareSongText = stringResource(Res.string.share_song)
     val database: MusicDatabase = koinInject()
     val playerConnection: PlayerConnection = koinInject()
+    val djMixer: DjMixerViewModel = koinInject()
     val downloadAction = rememberMediaDownloadAction(song, onDismiss, onDownload)
     val speedDialToggle = rememberSpeedDialToggle(song)
     val addToPlaylist = LocalPlaylistAdder.current
@@ -214,6 +220,19 @@ fun SongMenu(
                             it()
                             onDismiss()
                         }
+                    },
+                ) + listOf(
+                    PlayerMenuAction(Icons.Outlined.PlayArrow, "Load to DJ Deck A", "Load this track into Deck A") {
+                        djMixer.loadA(song)
+                        onDismiss()
+                    },
+                    PlayerMenuAction(Icons.Outlined.Add, "Load to DJ Deck B", "Load this track into Deck B") {
+                        djMixer.loadB(song)
+                        onDismiss()
+                    },
+                    PlayerMenuAction(Icons.Outlined.QueueMusic, "Add to DJ Queue", "Add this track to the DJ queue") {
+                        djMixer.addToQueue(song)
+                        onDismiss()
                     },
                 ) + additionalActions,
         )
