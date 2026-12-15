@@ -5,6 +5,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -25,7 +26,7 @@ import kotlinx.coroutines.launch
     ModalBottomSheet(onDismissRequest=onDismiss,containerColor=Color(0xFF0B1019),contentColor=Color.White) {
         Column(Modifier.fillMaxWidth().heightIn(min=300.dp,max=680.dp).padding(horizontal=16.dp),verticalArrangement=Arrangement.spacedBy(10.dp)) {
             Text("YT MUSIC CRATE",color=Color(0xFF00E5FF),fontWeight=FontWeight.Black,fontSize=18.sp)
-            TabRow(selectedTabIndex=tab,containerColor=Color.Transparent) { listOf("SEARCH","PLAYLISTS","QUEUE").forEachIndexed { i,t->Tab(selected=tab==i,onClick={tab=i},text={Text(t)}) } }
+            PrimaryTabRow(selectedTabIndex=tab,containerColor=Color.Transparent) { listOf("SEARCH","PLAYLISTS","QUEUE").forEachIndexed { i,t->Tab(selected=tab==i,onClick={tab=i},text={Text(t)}) } }
             when(tab) {
                 0 -> {
                     OutlinedTextField(value=query,onValueChange={query=it;vm.searchSongs(it)},modifier=Modifier.fillMaxWidth(),singleLine=true,label={Text("SEARCH SONGS")})
@@ -43,5 +44,5 @@ import kotlinx.coroutines.launch
 }
 
 @Composable private fun SongRows(songs:List<com.metrolist.shared.model.SongItem>,vm:DjMixerViewModel) {
-    LazyColumn { items(songs,key={it.id}) { song->Row(Modifier.fillMaxWidth().padding(vertical=5.dp),verticalAlignment=Alignment.CenterVertically){Column(Modifier.weight(1f)){Text(song.title,fontWeight=FontWeight.SemiBold,maxLines=1);Text(song.artists.joinToString(", "){it.name},color=Color.LightGray,fontSize=11.sp,maxLines=1)};TextButton(onClick={vm.loadA(song)}){Text("[A]")};TextButton(onClick={vm.loadB(song)}){Text("[B]")};TextButton(onClick={vm.addToQueue(song)}){Text("[+Q]")} } } }
+    LazyColumn { itemsIndexed(songs,key={index,song -> "${song.id}_$index"}) { _, song->Row(Modifier.fillMaxWidth().padding(vertical=5.dp),verticalAlignment=Alignment.CenterVertically){Column(Modifier.weight(1f)){Text(song.title,fontWeight=FontWeight.SemiBold,maxLines=1);Text(song.artists.joinToString(", "){it.name},color=Color.LightGray,fontSize=11.sp,maxLines=1)};TextButton(onClick={vm.loadA(song)}){Text("[A]")};TextButton(onClick={vm.loadB(song)}){Text("[B]")};TextButton(onClick={vm.addToQueue(song)}){Text("[+Q]")} } } }
 }

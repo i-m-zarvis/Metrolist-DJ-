@@ -1,5 +1,7 @@
 package com.metrolist.android.dj
 
+import android.content.pm.ActivityInfo
+
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectDragGestures
@@ -22,6 +24,8 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalContext
+import com.metrolist.android.extensions.findActivity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -38,6 +42,20 @@ private val Chassis=Color(0xFF080A0F); private val Plate=Color(0xFF141B27); priv
 @Composable
 internal fun DjMixerScreen(onClose:()->Unit,viewModel:DjMixerViewModel=koinViewModel()) {
     val s by viewModel.state.collectAsState()
+    val context = LocalContext.current
+    val activity = remember(context) { context.findActivity() }
+    var landscape by remember { mutableStateOf(false) }
+    DisposableEffect(Unit) {
+        onDispose { activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED }
+    }
+    fun toggleOrientation() {
+        landscape = !landscape
+        activity?.requestedOrientation = if (landscape) {
+            ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        } else {
+            ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        }
+    }
     var crate by remember { mutableStateOf(false) }
     var auto by remember { mutableStateOf(false) }
     BoxWithConstraints(Modifier.fillMaxSize().background(Chassis).systemBarsPadding().padding(10.dp)) {
@@ -50,14 +68,16 @@ internal fun DjMixerScreen(onClose:()->Unit,viewModel:DjMixerViewModel=koinViewM
                         MasterVu(s.deckAState.level,s.deckBState.level,Modifier.width(64.dp).height(28.dp))
                         TextButton(onClick={crate=true}) { Text("SEARCH / CRATE · ${s.queue.size}") }
                         TextButton(onClick=viewModel::stopDecks) { Text("STOP DECKS",color=Coral) }
-                        TextButton(onClick=onClose) { Text("MINIMIZE") }
+                        TextButton(onClick=onClose) { Text("LIBRARY") }
+                        TextButton(onClick={toggleOrientation()}) { Text(if(landscape) "PORTRAIT" else "LANDSCAPE") }
                     }
                 }
             } else {
                 Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.SpaceBetween) {
                     Text("DJ CONSOLE",color=Cyan,fontSize=18.sp,fontWeight=FontWeight.Black)
                     MasterVu(s.deckAState.level,s.deckBState.level,Modifier.width(64.dp).height(26.dp))
-                    TextButton(onClick=onClose) { Text("MINIMIZE") }
+                    TextButton(onClick=onClose) { Text("LIBRARY") }
+                        TextButton(onClick={toggleOrientation()}) { Text(if(landscape) "PORTRAIT" else "LANDSCAPE") }
                 }
                 Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.SpaceBetween) {
                     TextButton(onClick={crate=true}) { Text("SEARCH / CRATE · ${s.queue.size}") }
@@ -196,7 +216,7 @@ internal fun DjMixerScreen(onClose:()->Unit,viewModel:DjMixerViewModel=koinViewM
     }
 }
 
-internal object DjMixerNavigation { const val routeKey="dj_mixer"; var isOpen by mutableStateOf(false); private set; fun open(){isOpen=true};fun close(){isOpen=false} }
+internal object DjMixerNavigation { const val routeKey="dj_mixer"; var isOpen by mutableStateOf(true); private set; fun open(){isOpen=true};fun close(){isOpen=false} }
 internal object DjMixerSession {
     var pendingDeckA:com.metrolist.shared.model.SongItem?=null; var pendingDeckB:com.metrolist.shared.model.SongItem?=null
     val pendingQueue=mutableListOf<com.metrolist.shared.model.SongItem>()

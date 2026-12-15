@@ -3,6 +3,7 @@
 package com.metrolist.android.ui
 
 import android.app.SearchManager
+import androidx.activity.compose.BackHandler
 import android.content.Context
 import android.content.Intent
 import android.content.res.Configuration
@@ -173,7 +174,9 @@ import com.metrolist.android.LocalPlaylistAdder
 import com.metrolist.android.LocalStartupPresentation
 import com.metrolist.android.MainActivity
 import com.metrolist.android.deviceconnect.AndroidDeviceConnect
+import com.metrolist.android.dj.DjDockBar
 import com.metrolist.android.dj.DjMixerNavigation
+import com.metrolist.android.dj.DjMixerViewModel
 import com.metrolist.android.dj.DjMixerScreen
 import com.metrolist.android.extensions.findActivity
 import com.metrolist.android.listentogether.AndroidListenTogetherManager
@@ -506,16 +509,6 @@ fun MetrolistApp(
         val startupPresentation = LocalStartupPresentation.current
         SideEffect { startupPresentation?.homeRequired = currentRoute == Screen.Home }
         val navigator = remember(navigationState) { Navigator(navigationState) }
-        if (DjMixerNavigation.isOpen) {
-            Dialog(
-                onDismissRequest = DjMixerNavigation::close,
-                properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
-            ) {
-                Surface(modifier = Modifier.fillMaxSize(), color = Color(0xFF080A0F)) {
-                    DjMixerScreen(onClose = DjMixerNavigation::close)
-                }
-            }
-        }
         val homeScrollToTopEvents =
             remember {
                 MutableSharedFlow<Long>(
@@ -776,6 +769,13 @@ fun MetrolistApp(
 
         val currentSong by playerConnection.currentSong.collectAsState(initial = null)
         val isPlaying by playerConnection.isPlaying.collectAsState()
+        val djViewModel: DjMixerViewModel = koinViewModel()
+        val djState by djViewModel.state.collectAsState()
+        LaunchedEffect(djState.playingA, djState.playingB) {
+            if ((djState.playingA || djState.playingB) && isPlaying) {
+                playerConnection.togglePlayPause()
+            }
+        }
         val hasMedia = currentSong != null
         LaunchedEffect(Unit) {
             PlaybackSnackbarEvents.messages.collect { message ->
@@ -2084,6 +2084,23 @@ fun MetrolistApp(
                     }
 
                     BottomSheetMenu(state = menuState)
+                    if (DjMixerNavigation.isOpen) {
+                        BackHandler(enabled = true) { DjMixerNavigation.close() }
+                        Surface(
+                            modifier = Modifier.fillMaxSize().zIndex(200f),
+                            color = Color(0xFF080A0F),
+                        ) {
+                            DjMixerScreen(onClose = DjMixerNavigation::close, viewModel = djViewModel)
+                        }
+                    } else {
+                        DjDockBar(
+                            state = djState,
+                            onOpenDecks = DjMixerNavigation::open,
+                            onTogglePlayA = djViewModel::playA,
+                            onTogglePlayB = djViewModel::playB,
+                            modifier = Modifier.align(Alignment.BottomCenter).zIndex(150f),
+                        )
+                    }
                 }
             }
         }

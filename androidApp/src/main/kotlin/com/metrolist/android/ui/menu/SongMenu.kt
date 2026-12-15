@@ -19,6 +19,7 @@ import androidx.compose.ui.platform.LocalContext
 import com.metrolist.android.LocalListenTogetherManager
 import com.metrolist.android.LocalPlaylistAdder
 import com.metrolist.android.listentogether.AndroidListenTogetherManager
+import com.metrolist.android.dj.DjMixerNavigation
 import com.metrolist.android.dj.DjMixerSession
 import com.metrolist.android.playback.PlayerConnection
 import com.metrolist.android.utils.startActivitySafely
@@ -219,10 +220,12 @@ fun SongMenu(
                 ) + listOf(
                     PlayerMenuAction(MetrolistIcons.Outlined.PlayArrow, "Load to DJ Deck A", "Load this track into Deck A") {
                         DjMixerSession.loadA(song)
+                        DjMixerNavigation.open()
                         onDismiss()
                     },
                     PlayerMenuAction(MetrolistIcons.Filled.Add, "Load to DJ Deck B", "Load this track into Deck B") {
                         DjMixerSession.loadB(song)
+                        DjMixerNavigation.open()
                         onDismiss()
                     },
                     PlayerMenuAction(MetrolistIcons.Outlined.LibraryMusic, "Add to DJ Queue", "Add this track to the DJ queue") {
