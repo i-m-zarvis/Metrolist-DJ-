@@ -31,6 +31,13 @@ internal class DualDeckEngine(
     private val sourcesB = mutableListOf<SeekableMediaSource>()
     private var cueA = 0L
     private var cueB = 0L
+    private var cutCurve = false
+    private val hotCuesA = LongArray(2) { -1L }
+    private val hotCuesB = LongArray(2) { -1L }
+    private var loopStartA = -1L
+    private var loopEndA = -1L
+    private var loopStartB = -1L
+    private var loopEndB = -1L
     var crossfader = 0f
         private set
     var tempoA = 1f
@@ -58,8 +65,8 @@ internal class DualDeckEngine(
             openedSources.forEach { runCatching { it.close() } }
             openedSources.clear()
         }
-        val source = sources.createSabrMediaSource(resource, onSourceOpened = { openedSources += it })
         withContext(Dispatchers.Main.immediate) {
+            val source = sources.createSabrMediaSource(resource, onSourceOpened = { openedSources += it })
             player.stop()
             player.clearMediaItems()
             player.setMediaSource(source)
@@ -77,11 +84,22 @@ internal class DualDeckEngine(
 
     fun setCrossfader(value: Float) {
         crossfader = value.coerceIn(-1f, 1f)
-        val angle = (crossfader + 1f) * (PI.toFloat() / 4f)
-        deckA.volume = cos(angle).coerceAtLeast(0f)
-        deckB.volume = sin(angle).coerceAtLeast(0f)
+        val p = (crossfader + 1f) / 2f
+        if (cutCurve) {
+            deckA.volume = if (p <= 0.15f) 1f else (1f - (p - 0.15f) / 0.85f).coerceIn(0f, 1f)
+            deckB.volume = if (p >= 0.85f) 1f else (p / 0.85f).coerceIn(0f, 1f)
+        } else {
+            val angle = p * (PI.toFloat() / 2f)
+            deckA.volume = cos(angle).coerceAtLeast(0f)
+            deckB.volume = sin(angle).coerceAtLeast(0f)
+        }
     }
 
+    fun setCutCurve(enabled: Boolean) { cutCurve = enabled; setCrossfader(crossfader) }
+    fun seekA(position: Long) = deckA.seekTo(position.coerceAtLeast(0L))
+    fun seekB(position: Long) = deckB.seekTo(position.coerceAtLeast(0L))
+    fun bendA(delta: Float) = setTempoA(tempoA + delta)
+    fun bendB(delta: Float) = setTempoB(tempoB + delta)
     fun setTempoA(value: Float) {
         tempoA = value.coerceIn(0.80f, 1.20f)
         deckA.setPlaybackParameters(PlaybackParameters(tempoA, 1f))
@@ -94,6 +112,37 @@ internal class DualDeckEngine(
     fun setCueB() { cueB = deckB.currentPosition.coerceAtLeast(0L) }
     fun triggerCueA() { deckA.seekTo(cueA); deckA.play() }
     fun triggerCueB() { deckB.seekTo(cueB); deckB.play() }
+
+    fun hotCue(isA: Boolean, pad: Int) {
+        val player = if (isA) deckA else deckB
+        val cues = if (isA) hotCuesA else hotCuesB
+        if (cues[pad] < 0L) cues[pad] = player.currentPosition.coerceAtLeast(0L)
+        else { player.seekTo(cues[pad]); player.play() }
+    }
+    fun clearHotCue(isA: Boolean, pad: Int) { (if (isA) hotCuesA else hotCuesB)[pad] = -1L }
+    fun toggleLoop(isA: Boolean, bpm: Double, beats: Int) {
+        val player = if (isA) deckA else deckB
+        if (isA && loopStartA >= 0L) { loopStartA = -1L; loopEndA = -1L; return }
+        if (!isA && loopStartB >= 0L) { loopStartB = -1L; loopEndB = -1L; return }
+        val start = player.currentPosition.coerceAtLeast(0L)
+        val end = start + (60_000.0 / bpm.coerceIn(60.0, 200.0) * beats).toLong()
+        if (isA) { loopStartA = start; loopEndA = end } else { loopStartB = start; loopEndB = end }
+    }
+    fun tickLoops() {
+        if (loopStartA >= 0L && deckA.currentPosition >= loopEndA) deckA.seekTo(loopStartA)
+        if (loopStartB >= 0L && deckB.currentPosition >= loopEndB) deckB.seekTo(loopStartB)
+    }
+    fun stopDecks() {
+        deckA.pause(); deckB.pause()
+        deckA.clearMediaItems(); deckB.clearMediaItems()
+        (sourcesA + sourcesB).forEach { runCatching { it.close() } }
+        sourcesA.clear(); sourcesB.clear()
+        resourceA = null; resourceB = null
+        cueA = 0L; cueB = 0L
+        hotCuesA.fill(-1L); hotCuesB.fill(-1L)
+        loopStartA = -1L; loopEndA = -1L; loopStartB = -1L; loopEndB = -1L
+        setTempoA(1f); setTempoB(1f); setCrossfader(0f)
+    }
 
     fun autoSyncBToA(sourceBpm: Double, targetBpm: Double): Boolean {
         if (sourceBpm <= 0.0 || targetBpm <= 0.0) return false
@@ -114,6 +163,7 @@ internal class DualDeckEngine(
     }
 
     fun close() {
+        stopDecks()
         deckA.release()
         deckB.release()
         sourcesA.forEach { runCatching { it.close() } }

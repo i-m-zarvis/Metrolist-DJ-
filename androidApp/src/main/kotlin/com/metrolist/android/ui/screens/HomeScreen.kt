@@ -66,6 +66,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.metrolist.android.LocalMiniPlayerBottomInset
+import com.metrolist.android.dj.DjMixerNavigation
 import com.metrolist.android.LocalStartupPresentation
 import com.metrolist.android.playback.LocalPlayerConnection
 import com.metrolist.android.ui.component.AdaptiveModalBottomSheet
@@ -338,6 +339,11 @@ fun HomeScreen(
                     .focusGroup()
                     .focusRestorer(),
             header = { horizontalShelves ->
+                item(key = "dj_console_entry") {
+                    Button(onClick = DjMixerNavigation::open, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), colors = ButtonDefaults.buttonColors(containerColor = androidx.compose.ui.graphics.Color(0xFF07323B), contentColor = androidx.compose.ui.graphics.Color(0xFF00E5FF)), shapes = ButtonDefaults.shapes()) {
+                        Text("DJ CONSOLE  ·  OPEN MIXER", fontWeight = androidx.compose.ui.text.font.FontWeight.Black)
+                    }
+                }
                 if (isTv) {
                     item(key = "tv_refresh") {
                         Button(
