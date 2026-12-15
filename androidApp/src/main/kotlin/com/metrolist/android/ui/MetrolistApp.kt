@@ -3034,13 +3034,15 @@ private fun DjOverlayHost(
     } else {
         val dockBottomOffset =
             maxOf(if (shouldShowNavigationBar) navigationBottomInset else 0.dp, miniPlayerCollapsedBound) + 8.dp
-        DjDockBar(
-            state = djState,
-            onOpenDecks = DjMixerNavigation::open,
-            onTogglePlayA = djViewModel::playA,
-            onTogglePlayB = djViewModel::playB,
-            bottomOffset = dockBottomOffset,
-            modifier = Modifier.align(Alignment.BottomCenter).zIndex(150f),
-        )
+        Box(modifier = Modifier.fillMaxSize()) {
+            DjDockBar(
+                state = djState,
+                onOpenDecks = DjMixerNavigation::open,
+                onTogglePlayA = djViewModel::playA,
+                onTogglePlayB = djViewModel::playB,
+                bottomOffset = dockBottomOffset,
+                modifier = Modifier.align(Alignment.BottomCenter).zIndex(150f),
+            )
+        }
     }
 }
