@@ -47,8 +47,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.MusicNote
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -334,7 +332,7 @@ fun PlayerMenu(
                                 PlayerMenuActionGroup(
                                     actions = listOf(
                                         PlayerMenuAction(
-                                            icon = Icons.Outlined.MusicNote,
+                                            icon = MetrolistIcons.Default.QueueMusic,
                                             title = "DJ Mode",
                                             description = "Open the two-deck DJ mixer",
                                             onClick = { DjMixerNavigation.open() },
