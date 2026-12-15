@@ -2,7 +2,6 @@ package com.metrolist.android.dj
 
 import android.content.Context
 import androidx.media3.common.AudioAttributes
-import androidx.media3.common.AudioOffloadPreferences
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
@@ -72,11 +71,6 @@ internal class DualDeckEngine(
         return ExoPlayer.Builder(appContext, renderersFactory)
             .setAudioAttributes(AudioAttributes.DEFAULT, handleAudioFocus)
             .setHandleAudioBecomingNoisy(true)
-            .setAudioOffloadPreferences(
-                AudioOffloadPreferences.Builder()
-                    .setAudioOffloadMode(AudioOffloadPreferences.AUDIO_OFFLOAD_MODE_DISABLED)
-                    .build(),
-            )
             .build()
             .apply { repeatMode = Player.REPEAT_MODE_OFF }
     }
