@@ -15,6 +15,9 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -88,4 +91,13 @@ private fun DeckCard(label: String, title: String, onPlay: () -> Unit, onCue: ()
             }
         }
     }
+}
+
+/** App-level DJ route state, observed by MetrolistApp. */
+internal object DjMixerNavigation {
+    const val routeKey: String = "dj_mixer"
+    var isOpen by mutableStateOf(false)
+        private set
+    fun open() { isOpen = true }
+    fun close() { isOpen = false }
 }
