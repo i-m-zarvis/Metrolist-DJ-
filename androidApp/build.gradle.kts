@@ -529,6 +529,8 @@ dependencies {
     implementation(libs.ktor.client.cio)
     implementation(libs.ktor.client.websockets)
     implementation(libs.okhttp)
+    implementation("be.tarsos.dsp:core:2.5")
+    implementation("be.tarsos.dsp:jvm:2.5")
     implementation(libs.splashscreen)
 
     if (includeCrashReporting) {

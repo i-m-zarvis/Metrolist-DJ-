@@ -22,6 +22,9 @@ dependencyResolutionManagement {
         google()
         mavenCentral()
         maven {
+            setUrl("https://mvn.0110.be/releases")
+        }
+        maven {
             setUrl("https://jitpack.io")
             content {
                 includeGroup("com.github.nyxiereal.glyphmind")

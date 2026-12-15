@@ -5,6 +5,7 @@ import com.metrolist.android.R
 import com.metrolist.android.data.PlayHistoryRepository
 import com.metrolist.android.dj.AutoMixController
 import com.metrolist.android.dj.DjMediaSourceFactory
+import com.metrolist.android.dj.BpmLookupService
 import com.metrolist.android.dj.DjMixerViewModel
 import com.metrolist.android.dj.DualDeckEngine
 import com.metrolist.shared.state.GlobalYouTube
@@ -39,6 +40,7 @@ val viewModelsModule =
         singleOf(::PlayHistoryRepository)
 
         single { DjMediaSourceFactory(androidContext(), GlobalYouTube.client) }
+        single { BpmLookupService() }
         single { DualDeckEngine(androidContext(), get<StreamResolver>(), get()) }
         single { AutoMixController(get(), CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)) }
         viewModel { DjMixerViewModel(get(), get()) }
