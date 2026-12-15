@@ -1,0 +1,25 @@
+name: DJ Mixer Android APK
+
+on:
+  push:
+    branches: [feature/dj-mixer]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dj-mixer-android-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  android:
+    name: Assemble DJ Mixer debug APK
+    uses: ./.github/workflows/reusable-android-build.yml
+    with:
+      variant: debug
+      assemble: true
+      run-verification: true
+      upload-artifact: true
+      artifact-name: dj-mixer-debug-apk
+    secrets: inherit
