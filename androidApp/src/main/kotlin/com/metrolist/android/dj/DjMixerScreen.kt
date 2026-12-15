@@ -39,6 +39,8 @@ import kotlin.math.sin
 
 private val Chassis=Color(0xFF080A0F); private val Plate=Color(0xFF141B27); private val Cyan=Color(0xFF00E5FF); private val Coral=Color(0xFFFF7043); private val Green=Color(0xFF00E676)
 
+private enum class DjPanelTab { MIX, FX, AUTO_MIX }
+
 @Composable
 internal fun DjMixerScreen(onClose:()->Unit,viewModel:DjMixerViewModel=koinViewModel()) {
     val s by viewModel.state.collectAsState()
@@ -57,7 +59,7 @@ internal fun DjMixerScreen(onClose:()->Unit,viewModel:DjMixerViewModel=koinViewM
         }
     }
     var crate by remember { mutableStateOf(false) }
-    var auto by remember { mutableStateOf(false) }
+    var panel by remember { mutableStateOf(DjPanelTab.MIX) }
     BoxWithConstraints(Modifier.fillMaxSize().background(Chassis).systemBarsPadding().padding(10.dp)) {
         val tablet=maxWidth>=600.dp
         Column(Modifier.fillMaxSize().then(if(tablet) Modifier else Modifier.verticalScroll(rememberScrollState())),verticalArrangement=Arrangement.spacedBy(10.dp)) {
@@ -86,17 +88,20 @@ internal fun DjMixerScreen(onClose:()->Unit,viewModel:DjMixerViewModel=koinViewM
                     }
                 }
             }
-            Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(6.dp)) {
-                Pill("AUTO-MIX",s.autoMixEnabled,{viewModel.toggleAutoMix()})
-                AutoMixDuration.entries.forEach { d -> Pill("${d.seconds}s",s.autoMixDuration==d,{viewModel.setAutoMixDuration(d)}) }
-                Pill("BASS SWAP",s.autoBassSwap,{viewModel.toggleAutoBassSwap()})
+            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+                listOf(DjPanelTab.MIX, DjPanelTab.FX, DjPanelTab.AUTO_MIX).forEach { tab ->
+                    val label = when (tab) { DjPanelTab.MIX -> "MIX"; DjPanelTab.FX -> "FX"; DjPanelTab.AUTO_MIX -> "AUTO-MIX" }
+                    Pill(label, panel == tab, { panel = tab })
+                }
             }
             if(tablet) Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp),verticalAlignment=Alignment.Top) {
-                Column(Modifier.weight(1f)){ DeckSurface(true,s,viewModel) }
-                Column(Modifier.weight(.72f)){ MixerSurface(s,viewModel) }
-                Column(Modifier.weight(1f)){ DeckSurface(false,s,viewModel) }
+                Column(Modifier.weight(1f)){ DeckSurface(true,s,viewModel,panel) }
+                Column(Modifier.weight(.72f)){ MixerSurface(s,viewModel,panel) { crate = true } }
+                Column(Modifier.weight(1f)){ DeckSurface(false,s,viewModel,panel) }
             } else {
-                DeckSurface(true,s,viewModel); MixerSurface(s,viewModel); DeckSurface(false,s,viewModel)
+                DeckSurface(true,s,viewModel,panel)
+                MixerSurface(s,viewModel,panel) { crate = true }
+                DeckSurface(false,s,viewModel,panel)
             }
             s.error?.let { Text(it,color=Coral) }
         }
@@ -119,13 +124,12 @@ internal fun DjMixerScreen(onClose:()->Unit,viewModel:DjMixerViewModel=koinViewM
     }
 }
 
-@Composable private fun DeckSurface(isA:Boolean,s:DjMixerState,vm:DjMixerViewModel) {
+@Composable private fun DeckSurface(isA:Boolean,s:DjMixerState,vm:DjMixerViewModel,panel:DjPanelTab) {
     val accent=if(isA) Cyan else Coral; val song=if(isA)s.deckASong else s.deckBSong
     val pos=if(isA)s.positionA else s.positionB; val dur=if(isA)s.durationA else s.durationB
     val playing=if(isA)s.playingA else s.playingB; val tempo=if(isA)s.tempoA else s.tempoB
     val bpm=if(isA)s.bpmA else s.bpmB; val ds=if(isA)s.deckAState else s.deckBState
     val progress=if(dur>0)pos.toFloat()/dur else 0f
-    var pitch by remember(isA){mutableFloatStateOf(tempo)}
     Card(Modifier.fillMaxWidth(),shape=RoundedCornerShape(14.dp),colors=CardDefaults.cardColors(containerColor=Plate)) {
         Column(Modifier.padding(10.dp),verticalArrangement=Arrangement.spacedBy(7.dp)) {
             Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween) { Text(if(isA)"DECK A" else "DECK B",color=accent,fontWeight=FontWeight.Black); Text(if(playing)"PLAYING" else "STANDBY",color=if(playing)Green else Color.Gray,fontSize=10.sp) }
@@ -140,22 +144,109 @@ internal fun DjMixerScreen(onClose:()->Unit,viewModel:DjMixerViewModel=koinViewM
                     TextButton(onClick={if(isA)vm.setTempoA(1f) else vm.setTempoB(1f)}){Text("PITCH RESET")}
                 }
             }
-            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceEvenly) {
-                listOf("HIGH","MID","LOW","FILTER").forEach { name ->
-                    val value=when(name){"HIGH"->ds.highEq;"MID"->ds.midEq;"LOW"->ds.lowEq;else->ds.filter}
-                    val range=when(name){"LOW"->-24f..6f;"MID","HIGH"->-18f..6f;else->-1f..1f}
-                    RotaryKnob(name,value,accent,Modifier.size(62.dp),range.start,range.endInclusive) { v -> when(name){"HIGH"->vm.setHighEq(isA,v);"MID"->vm.setMidEq(isA,v);"LOW"->vm.setLowEq(isA,v);else->vm.setFilter(isA,v)} }
+            if (panel == DjPanelTab.MIX) {
+                Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceEvenly) {
+                    listOf("HIGH","MID","LOW","FILTER").forEach { name ->
+                        val value=when(name){"HIGH"->ds.highEq;"MID"->ds.midEq;"LOW"->ds.lowEq;else->ds.filter}
+                        val range=when(name){"LOW"->-24f..6f;"MID","HIGH"->-18f..6f;else->-1f..1f}
+                        RotaryKnob(name,value,accent,Modifier.size(62.dp),range.start,range.endInclusive) { v -> when(name){"HIGH"->vm.setHighEq(isA,v);"MID"->vm.setMidEq(isA,v);"LOW"->vm.setLowEq(isA,v);else->vm.setFilter(isA,v)} }
+                    }
                 }
+            } else if (panel == DjPanelTab.FX) {
+                StereoFxRack(isA, ds, vm, accent)
             }
             Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(6.dp),verticalAlignment=Alignment.CenterVertically) {
                 Button(onClick={if(isA)vm.playA() else vm.playB()},modifier=Modifier.weight(1f)){Text(if(playing)"PAUSE" else "PLAY")}
                 Box(Modifier.weight(1f).height(44.dp).clip(RoundedCornerShape(8.dp)).background(accent.copy(.18f)).pointerInput(isA){detectTapGestures(onPress={vm.previewCueStart(isA); tryAwaitRelease(); vm.previewCueRelease(isA)})},contentAlignment=Alignment.Center){Text("CUE",color=accent,fontWeight=FontWeight.Bold)}
                 TextButton(onClick={if(isA)vm.setCueA() else vm.setCueB()}){Text("SET CUE")}
             }
-            Row(horizontalArrangement=Arrangement.spacedBy(5.dp)) {
-                repeat(2){pad->Pad("CUE ${pad+1}",accent,Modifier.weight(1f),{vm.hotCue(isA,pad)},{vm.clearHotCue(isA,pad)},ds.hotCuesActive.getOrElse(pad){false})}
-                Pad("LOOP 4",accent,Modifier.weight(1f),{vm.loop(isA,4)},{},ds.activeLoopBeats==4)
-                Pad("LOOP 8",accent,Modifier.weight(1f),{vm.loop(isA,8)},{},ds.activeLoopBeats==8)
+            if (panel == DjPanelTab.MIX) {
+                Row(horizontalArrangement=Arrangement.spacedBy(5.dp)) {
+                    repeat(2){pad->Pad("CUE ${pad+1}",accent,Modifier.weight(1f),{vm.hotCue(isA,pad)},{vm.clearHotCue(isA,pad)},ds.hotCuesActive.getOrElse(pad){false})}
+                    Pad("LOOP 4",accent,Modifier.weight(1f),{vm.loop(isA,4)},{},ds.activeLoopBeats==4)
+                    Pad("LOOP 8",accent,Modifier.weight(1f),{vm.loop(isA,8)},{},ds.activeLoopBeats==8)
+                }
+            }
+        }
+    }
+}
+
+
+@Composable private fun StereoFxRack(isA:Boolean,ds:DeckState,vm:DjMixerViewModel,accent:Color) {
+    val haptic = LocalHapticFeedback.current
+    var latch by remember(isA) { mutableStateOf(false) }
+    val currentLatch by rememberUpdatedState(latch)
+    val currentType by rememberUpdatedState(ds.fxType)
+    val currentParam by rememberUpdatedState(ds.fxParam)
+    val setType by rememberUpdatedState<(DjEffectType)->Unit>({ vm.setFxType(isA, it) })
+    val setPad by rememberUpdatedState<(Float,Float)->Unit>({ x, y ->
+        if (currentType == DjEffectType.NONE) setType(DjEffectType.ECHO)
+        vm.setFxPad(isA, x, y)
+    })
+    Column(verticalArrangement=Arrangement.spacedBy(6.dp)) {
+        Text("STEREO FX RACK",color=accent,fontWeight=FontWeight.Black,fontSize=10.sp)
+        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(3.dp)) {
+            listOf(DjEffectType.ECHO,DjEffectType.REVERB,DjEffectType.FLANGER,DjEffectType.BEAT_ROLL,DjEffectType.GATE,DjEffectType.BITCRUSH).forEach { type ->
+                val active = ds.fxType == type
+                TextButton(onClick={if(active)vm.clearFx(isA) else vm.setFxType(isA,type)},modifier=Modifier.weight(1f).clip(RoundedCornerShape(7.dp)).background(if(active)accent.copy(.24f) else Color(0xFF090D14)),contentPadding=PaddingValues(horizontal=2.dp,vertical=3.dp)) {
+                    Text(type.label,color=if(active)accent else Color.LightGray,fontSize=8.sp,fontWeight=FontWeight.Bold,maxLines=1)
+                }
+            }
+        }
+        Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(3.dp)) {
+            BeatDivision.entries.forEach { division ->
+                val active = ds.beatDivision == division
+                TextButton(onClick={vm.setFxBeatDivision(isA,division)},modifier=Modifier.weight(1f).clip(RoundedCornerShape(6.dp)).background(if(active)accent.copy(.2f) else Color(0xFF090D14)),contentPadding=PaddingValues(horizontal=1.dp,vertical=2.dp)) {
+                    Text(division.label,color=if(active)accent else Color.LightGray,fontSize=9.sp)
+                }
+            }
+            TextButton(onClick={
+                latch = !latch
+                if (!latch) vm.setFxPad(isA,ds.fxParam,0f)
+            },modifier=Modifier.clip(RoundedCornerShape(6.dp)).background(if(latch)accent.copy(.24f) else Color(0xFF090D14)),contentPadding=PaddingValues(horizontal=5.dp,vertical=2.dp)) {
+                Text(if(latch)"LATCH" else "HOLD",color=if(latch)accent else Color.LightGray,fontSize=9.sp,fontWeight=FontWeight.Bold)
+            }
+        }
+        Box(Modifier.fillMaxWidth().height(108.dp).clip(RoundedCornerShape(8.dp)).background(Color(0xFF05080D))) {
+            Canvas(Modifier.fillMaxSize().pointerInput(isA) {
+                awaitEachGesture {
+                    val down = awaitFirstDown()
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    if (currentType == DjEffectType.NONE) setType(DjEffectType.ECHO)
+                    fun applyPoint(point: Offset) {
+                        setPad((point.x / size.width).coerceIn(0f,1f),(1f-point.y/size.height).coerceIn(0f,1f))
+                    }
+                    applyPoint(down.position)
+                    while (true) {
+                        val event = awaitPointerEvent()
+                        val change = event.changes.firstOrNull() ?: break
+                        applyPoint(change.position)
+                        change.consume()
+                        if (!change.pressed) break
+                    }
+                    if (!currentLatch) vm.setFxPad(isA,currentParam,0f)
+                }
+            }) {
+                val grid=Color(0xFF263241)
+                for(i in 1..3) {
+                    val x=size.width*i/4f; val y=size.height*i/4f
+                    drawLine(grid,Offset(x,0f),Offset(x,size.height),1.dp.toPx())
+                    drawLine(grid,Offset(0f,y),Offset(size.width,y),1.dp.toPx())
+                }
+                val px=size.width*ds.fxParam.coerceIn(0f,1f); val py=size.height*(1f-ds.fxWet.coerceIn(0f,1f))
+                drawLine(accent.copy(.55f),Offset(px,0f),Offset(px,size.height),1.dp.toPx())
+                drawLine(accent.copy(.55f),Offset(0f,py),Offset(size.width,py),1.dp.toPx())
+                drawCircle(accent.copy(.18f),18.dp.toPx(),Offset(px,py)); drawCircle(accent,7.dp.toPx(),Offset(px,py)); drawCircle(Color.White,2.dp.toPx(),Offset(px,py))
+            }
+            Text("X: PARAM",Modifier.align(Alignment.TopStart).padding(5.dp),color=Color.LightGray,fontSize=8.sp)
+            Text("Y: WET",Modifier.align(Alignment.BottomEnd).padding(5.dp),color=Color.LightGray,fontSize=8.sp)
+        }
+        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+            Button(onClick={vm.triggerVinylBrake(isA)},modifier=Modifier.weight(1f),colors=ButtonDefaults.buttonColors(containerColor=if(ds.isTransitionFxActive)accent.copy(.32f) else Color(0xFF202A38)),contentPadding=PaddingValues(vertical=8.dp)) {
+                Text("VINYL BRAKE",fontSize=9.sp,color=if(ds.isTransitionFxActive)accent else Color.White)
+            }
+            Button(onClick={vm.triggerEchoOut(isA)},modifier=Modifier.weight(1f),colors=ButtonDefaults.buttonColors(containerColor=if(ds.isTransitionFxActive)accent.copy(.32f) else Color(0xFF202A38)),contentPadding=PaddingValues(vertical=8.dp)) {
+                Text("ECHO OUT",fontSize=9.sp,color=if(ds.isTransitionFxActive)accent else Color.White)
             }
         }
     }
@@ -209,12 +300,25 @@ internal fun DjMixerScreen(onClose:()->Unit,viewModel:DjMixerViewModel=koinViewM
     }
 }
 
-@Composable private fun MixerSurface(s:DjMixerState,vm:DjMixerViewModel) {
+@Composable private fun MixerSurface(s:DjMixerState,vm:DjMixerViewModel,panel:DjPanelTab,onOpenCrate:()->Unit) {
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Plate).padding(10.dp),verticalArrangement=Arrangement.spacedBy(6.dp)) {
         Text("MASTER MIXER",color=Green,fontWeight=FontWeight.Black); Text("CROSSFADER · A  |  B",color=Color.LightGray,fontSize=10.sp)
         val haptic=LocalHapticFeedback.current
         Slider(value=s.crossfader,onValueChange={v->vm.setCrossfader(v);if(kotlin.math.abs(v)<0.025f)haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)},valueRange=-1f..1f)
         Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically){Text("BLEND");Switch(checked=s.cutCurve,onCheckedChange=vm::setCutCurve);Text("CUT")}
+        if(panel==DjPanelTab.AUTO_MIX) {
+            Divider(color=Color(0xFF303B4A))
+            Text("AUTO-MIX",color=Green,fontWeight=FontWeight.Black)
+            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(4.dp)) {
+                Pill(if(s.autoMixEnabled)"AUTO-MIX ON" else "AUTO-MIX OFF",s.autoMixEnabled,{vm.toggleAutoMix()})
+                AutoMixDuration.entries.forEach { d -> Pill("${d.seconds}s",s.autoMixDuration==d,{vm.setAutoMixDuration(d)}) }
+            }
+            Pill("BASS SWAP",s.autoBassSwap,{vm.toggleAutoBassSwap()})
+            Text("NEXT TRACK",color=Color.LightGray,fontSize=9.sp,fontWeight=FontWeight.Bold)
+            Text(s.queue.firstOrNull()?.title ?: "QUEUE EMPTY",color=Color.White,fontWeight=FontWeight.SemiBold,maxLines=2)
+            Text("QUEUE · ${s.queue.size} TRACKS",color=Color.LightGray,fontSize=10.sp)
+            Button(onClick=onOpenCrate,modifier=Modifier.fillMaxWidth()){Text("OPEN CRATE")}
+        }
     }
 }
 
