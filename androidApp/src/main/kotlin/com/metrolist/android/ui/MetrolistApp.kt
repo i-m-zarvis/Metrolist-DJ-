@@ -63,6 +63,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -145,6 +146,7 @@ import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.compose.currentStateAsState
+import androidx.compose.ui.window.Dialog
 import androidx.navigation3.runtime.NavEntry
 import androidx.navigation3.runtime.NavKey
 import androidx.navigation3.runtime.entryProvider
@@ -169,6 +171,8 @@ import com.metrolist.android.LocalPlaylistAdder
 import com.metrolist.android.LocalStartupPresentation
 import com.metrolist.android.MainActivity
 import com.metrolist.android.deviceconnect.AndroidDeviceConnect
+import com.metrolist.android.dj.DjMixerNavigation
+import com.metrolist.android.dj.DjMixerScreen
 import com.metrolist.android.extensions.findActivity
 import com.metrolist.android.listentogether.AndroidListenTogetherManager
 import com.metrolist.android.locale.AppLocale
@@ -500,6 +504,13 @@ fun MetrolistApp(
         val startupPresentation = LocalStartupPresentation.current
         SideEffect { startupPresentation?.homeRequired = currentRoute == Screen.Home }
         val navigator = remember(navigationState) { Navigator(navigationState) }
+        if (DjMixerNavigation.isOpen) {
+            Dialog(onDismissRequest = DjMixerNavigation::close) {
+                Surface(shape = CircleShape, color = MaterialTheme.colorScheme.surface) {
+                    DjMixerScreen(onClose = DjMixerNavigation::close)
+                }
+            }
+        }
         val homeScrollToTopEvents =
             remember {
                 MutableSharedFlow<Long>(
