@@ -72,7 +72,16 @@ internal fun DjMixerScreen(onClose: () -> Unit, viewModel: DjMixerViewModel = ko
     if (queueVisible) ModalBottomSheet(onDismissRequest = { queueVisible = false }) {
         Column(Modifier.fillMaxWidth().padding(20.dp)) {
             Text("DJ Queue", style = MaterialTheme.typography.titleLarge)
-            state.queue.forEach { Text(it.title, Modifier.padding(vertical = 6.dp)) }
+            state.queue.forEach { song ->
+                Row(
+                    Modifier.fillMaxWidth().padding(vertical = 6.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text(song.title, modifier = Modifier.weight(1f))
+                    TextButton(onClick = { viewModel.loadA(song) }) { Text("Deck A") }
+                    TextButton(onClick = { viewModel.loadB(song) }) { Text("Deck B") }
+                }
+            }
         }
     }
 }
