@@ -3,6 +3,12 @@ package com.metrolist.android.di
 import android.app.Application
 import com.metrolist.android.R
 import com.metrolist.android.data.PlayHistoryRepository
+import com.metrolist.android.dj.AutoMixController
+import com.metrolist.android.dj.DjMediaSourceFactory
+import com.metrolist.android.dj.DjMixerViewModel
+import com.metrolist.android.dj.DualDeckEngine
+import com.metrolist.shared.state.GlobalYouTube
+import com.metrolist.shared.youtube.playback.StreamResolver
 import com.metrolist.android.playback.AndroidPlayerPlatformServices
 import com.metrolist.android.playback.PlayerConnection
 import com.metrolist.android.viewmodels.AboutArtistViewModel
@@ -31,6 +37,12 @@ import org.koin.dsl.module
 val viewModelsModule =
     module {
         singleOf(::PlayHistoryRepository)
+
+        single { DjMediaSourceFactory(androidContext(), GlobalYouTube.client) }
+        single { DualDeckEngine(androidContext(), get<StreamResolver>(), get()) }
+        single { AutoMixController(get(), get<CoroutineScope>()) }
+        viewModel { DjMixerViewModel(get(), get()) }
+
 
         viewModel { StatsViewModel(get<PlayHistoryRepository>()) }
 
