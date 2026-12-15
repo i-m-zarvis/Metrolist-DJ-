@@ -35,7 +35,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberSliderState
@@ -58,11 +57,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
 import com.metrolist.android.LocalListenTogetherManager
 import com.metrolist.android.LocalPlaylistAdder
 import com.metrolist.android.listentogether.AndroidListenTogetherManager
-import com.metrolist.android.dj.DjMixerScreen
+import com.metrolist.android.dj.DjMixerNavigation
 import com.metrolist.android.playback.AudioCacheManager
 import com.metrolist.android.playback.LocalPlayerConnection
 import com.metrolist.android.playback.SongDownloadManager
@@ -196,15 +194,7 @@ fun PlayerMenu(
     val addToPlaylist = LocalPlaylistAdder.current
     val isTv = LocalIsTv.current
     val menuSheetState = rememberModalSheetState()
-    if (showDjMixer) {
-        Dialog(onDismissRequest = { showDjMixer = false }) {
-            Surface(shape = RoundedCornerShape(28.dp), color = MaterialTheme.colorScheme.surface) {
-                DjMixerScreen(onClose = { showDjMixer = false })
-            }
-        }
-    }
     var showPlaybackSpeed by remember { mutableStateOf(false) }
-    var showDjMixer by remember { mutableStateOf(false) }
     var showEqualizer by remember { mutableStateOf(false) }
     val playerSession = LocalPlayerSession.current
     var showSleepTimer by remember { mutableStateOf(false) }
@@ -347,7 +337,7 @@ fun PlayerMenu(
                                             icon = Icons.Outlined.MusicNote,
                                             title = "DJ Mode",
                                             description = "Open the two-deck DJ mixer",
-                                            onClick = { showDjMixer = true },
+                                            onClick = { DjMixerNavigation.open() },
                                         ),
                                     ),
                                 )
