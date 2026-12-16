@@ -55,7 +55,7 @@ internal fun DjDockBar(
             ) {
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     if (state.deckASong == null && state.deckBSong == null) {
-                        Text("DECKS READY · TAP TO MIX", color = DockCyan, fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                        Text("DJvault READY · TAP TO MIX", color = DockCyan, fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1)
                     } else {
                         Text("A · ${state.deckASong?.title ?: "EMPTY"}", color = DockCyan, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text("B · ${state.deckBSong?.title ?: "EMPTY"}", color = Color(0xFFFF9A7A), fontSize = 10.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -63,7 +63,7 @@ internal fun DjDockBar(
                 }
                 if (state.deckASong != null) TextButton(onClick = onTogglePlayA) { Text(if (state.playingA) "A ⏸" else "A ▶", color = DockCyan, fontSize = 11.sp) }
                 if (state.deckBSong != null) TextButton(onClick = onTogglePlayB) { Text(if (state.playingB) "B ⏸" else "B ▶", color = Color(0xFFFF9A7A), fontSize = 11.sp) }
-                TextButton(onClick = onOpenDecks) { Text("OPEN DECKS", color = DockCyan, fontWeight = FontWeight.Black, fontSize = 11.sp) }
+                TextButton(onClick = onOpenDecks) { Text("OPEN DJvault", color = DockCyan, fontWeight = FontWeight.Black, fontSize = 11.sp) }
             }
             Canvas(Modifier.fillMaxWidth().height(3.dp)) {
                 val center = size.width * ((state.crossfader.coerceIn(-1f, 1f) + 1f) / 2f)
