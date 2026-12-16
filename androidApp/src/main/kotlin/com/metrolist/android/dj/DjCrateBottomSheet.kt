@@ -124,7 +124,7 @@ import kotlinx.coroutines.launch
     songs: List<SongItem>, load: (SongItem, Boolean) -> Unit, queue: (SongItem) -> Unit,
     targetDeck: Boolean?, accent: Color,
 ) {
-    LazyColumn(Modifier.weight(1f, fill = false)) {
+    LazyColumn(Modifier.fillMaxWidth().heightIn(max = 450.dp)) {
         itemsIndexed(songs, key = { index, song -> "${song.id}_$index" }) { _, song ->
             Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
                 .clickable(enabled = targetDeck != null) { load(song, targetDeck == true) }

@@ -274,7 +274,7 @@ internal class DjMixerViewModel(
     fun nudgeBpm(isA:Boolean,delta:Float) { if(isA)engine.bendA(delta) else engine.bendB(delta) }
     fun toggleKeyLock(isA:Boolean) { engine.setKeyLock(isA, !(if(isA)state.value.deckAState.keyLock else state.value.deckBState.keyLock)); syncNow() }
     fun setEq(isA:Boolean,low:Float?=null,mid:Float?=null,high:Float?=null) { engine.setEq(isA,low,mid,high); syncNow() }
-    fun setLowEq(isA:Boolean,value:Float)=engine.setLowEq(isA,value); fun setMidEq(isA:Boolean,value:Float)=engine.setMidEq(isA,value)
+    fun setLowEq(isA:Boolean,value:Float) { engine.setLowEq(isA,value); syncNow() }; fun setMidEq(isA:Boolean,value:Float) { engine.setMidEq(isA,value); syncNow() }
     fun setHighEq(isA:Boolean,value:Float) { engine.setHighEq(isA,value); syncNow() }; fun setFilter(isA:Boolean,value:Float) { engine.setFilter(isA,value); syncNow() }
     fun setFxType(isA: Boolean, type: DjEffectType) { engine.setFxType(isA, type); syncNow() }
     fun setFxPad(isA: Boolean, paramX: Float, wetY: Float) { engine.setFxPad(isA, paramX, wetY); syncNow() }
