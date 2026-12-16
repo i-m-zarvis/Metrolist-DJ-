@@ -112,9 +112,9 @@ internal fun DjVaultStartupSplash() {
 
     Box(
         Modifier.fillMaxSize()
+            .graphicsLayer { this.alpha = alpha.value }
             .background(Color(0xFF06080D))
-            .clickable(onClick = ::dismissNow)
-            .graphicsLayer { this.alpha = alpha.value },
+            .clickable(onClick = ::dismissNow),
     ) {
         Column(
             Modifier.align(Alignment.Center),

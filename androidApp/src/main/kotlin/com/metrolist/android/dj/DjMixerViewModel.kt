@@ -1,6 +1,7 @@
 package com.metrolist.android.dj
 
 import androidx.lifecycle.ViewModel
+import android.media.AudioTrack
 import androidx.lifecycle.viewModelScope
 import com.metrolist.shared.db.daos.DatabaseDao
 import com.metrolist.shared.db.entities.Playlist
@@ -29,6 +30,12 @@ internal data class DjMixerState(
     val isSearching: Boolean = false, val playlists: List<Playlist> = emptyList(), val selectedPlaylist: String? = null,
     val playlistSongs: List<SongItem> = emptyList(), val error: String? = null,
     val masterVolume: Float = 1f, val splitCueEnabled: Boolean = false,
+    val boothTheme: DjBoothTheme = DjBoothTheme.CYBER_CLUB,
+    val partyLightsEnabled: Boolean = true,
+    val setStartedAtMs: Long? = null,
+    val setElapsedSec: Long = 0L,
+    val tracksPlayedCount: Int = 0,
+    val hypeVolume: Float = 0.85f,
 )
 
 internal class DjMixerViewModel(
@@ -40,6 +47,7 @@ internal class DjMixerViewModel(
     private val mutableState = MutableStateFlow(DjMixerState())
     val state = mutableState.asStateFlow()
     private val tapTempo = TapTempoCalculator()
+    private val hypeSampler = DjHypeSampler()
     private var tappedBpm: Double? = null
     private var lookupA: Job? = null
     private var lookupB: Job? = null
@@ -63,12 +71,19 @@ internal class DjMixerViewModel(
                 val pending = synchronized(DjMixerSession.pendingQueue) { DjMixerSession.pendingQueue.toList().also { DjMixerSession.pendingQueue.clear() } }
                 if (pending.isNotEmpty()) mutableState.value = mutableState.value.copy(queue = mutableState.value.queue + pending)
                 engine.tickLoops()
+                val playingA = engine.deckA.isPlaying
+                val playingB = engine.deckB.isPlaying
+                val now = System.currentTimeMillis()
+                val startedAt = mutableState.value.setStartedAtMs
+                    ?: if (playingA || playingB) now else null
                 mutableState.value = mutableState.value.copy(
                     positionA = engine.deckA.currentPosition.coerceAtLeast(0L), positionB = engine.deckB.currentPosition.coerceAtLeast(0L),
                     durationA = engine.deckA.duration.coerceAtLeast(0L), durationB = engine.deckB.duration.coerceAtLeast(0L),
-                    playingA = engine.deckA.isPlaying, playingB = engine.deckB.isPlaying, tempoA = engine.tempoA, tempoB = engine.tempoB,
+                    playingA = playingA, playingB = playingB, tempoA = engine.tempoA, tempoB = engine.tempoB,
                     crossfader = engine.crossfader, deckAState = engine.deckState(true), deckBState = engine.deckState(false),
                     masterVolume = engine.masterVolume, splitCueEnabled = engine.splitCueEnabled,
+                    setStartedAtMs = startedAt,
+                    setElapsedSec = startedAt?.let { ((now - it).coerceAtLeast(0L) / 1000L) } ?: 0L,
                 )
                 delay(50L)
             }
@@ -79,7 +94,7 @@ internal class DjMixerViewModel(
     fun loadB(song: SongItem) = load(song, false)
     private fun load(song: SongItem, isA: Boolean) = viewModelScope.launch {
         runCatching { if (isA) engine.loadDeckA(song) else engine.loadDeckB(song) }.onSuccess {
-            mutableState.value = if (isA) mutableState.value.copy(deckASong = song, bpmA = null, error = null) else mutableState.value.copy(deckBSong = song, bpmB = null, error = null)
+            mutableState.value = if (isA) mutableState.value.copy(deckASong = song, bpmA = null, error = null, tracksPlayedCount = mutableState.value.tracksPlayedCount + 1) else mutableState.value.copy(deckBSong = song, bpmB = null, error = null, tracksPlayedCount = mutableState.value.tracksPlayedCount + 1)
             val savedBpm = engine.savedBpmFor(song.id)
             if (savedBpm != null) {
                 mutableState.value = if (isA) state.value.copy(bpmA = savedBpm) else state.value.copy(bpmB = savedBpm)
@@ -150,7 +165,7 @@ internal class DjMixerViewModel(
     fun halveLoop(isA: Boolean) = engine.halveLoop(isA)
     fun doubleLoop(isA: Boolean) = engine.doubleLoop(isA)
     fun exitLoop(isA: Boolean) { engine.exitLoop(isA); engine.endSlipAction(isA) }
-    fun stopDecks() { autoMix.stop(); engine.stopDecks(); mutableState.value = mutableState.value.copy(deckASong=null,deckBSong=null,playingA=false,playingB=false,queue=state.value.queue,autoMixEnabled=false,bpmA=null,bpmB=null,deckAState=DeckState(),deckBState=DeckState()) }
+    fun stopDecks() { autoMix.stop(); engine.stopDecks(); mutableState.value = mutableState.value.copy(deckASong=null,deckBSong=null,playingA=false,playingB=false,queue=state.value.queue,autoMixEnabled=false,bpmA=null,bpmB=null,deckAState=DeckState(),deckBState=DeckState(),setStartedAtMs=null,setElapsedSec=0L,tracksPlayedCount=0) }
     fun setTempoA(v: Float) { engine.setTempoA(v); refreshEffectiveBpm(true) }
     fun setTempoB(v: Float) { engine.setTempoB(v); refreshEffectiveBpm(false) }
     fun playA() = engine.togglePlayA(); fun playB() = engine.togglePlayB()
@@ -201,10 +216,10 @@ internal class DjMixerViewModel(
                 val next = state.value.queue.firstOrNull() ?: return@start
                 if (incomingA) {
                     engine.loadDeckA(next, autoplay = false)
-                    mutableState.value = state.value.copy(deckASong = next, bpmA = null)
+                    mutableState.value = state.value.copy(deckASong = next, bpmA = null, tracksPlayedCount = state.value.tracksPlayedCount + 1)
                 } else {
                     engine.loadDeckB(next, autoplay = false)
-                    mutableState.value = state.value.copy(deckBSong = next, bpmB = null)
+                    mutableState.value = state.value.copy(deckBSong = next, bpmB = null, tracksPlayedCount = state.value.tracksPlayedCount + 1)
                 }
                 val artist = next.artists.joinToString(", ") { it.name }
                 val remoteBpm = bpmLookup.lookupRemote(next.id, artist, next.title)
@@ -241,4 +256,24 @@ internal class DjMixerViewModel(
     fun selectPlaylist(playlistId:String?) { mutableState.value=state.value.copy(selectedPlaylist=playlistId,playlistSongs=emptyList()) }
     fun queuePlaylist(playlistId:String) = viewModelScope.launch { addAllToQueue(loadPlaylistSongs(playlistId)) }
     fun addAllToQueue(songs:List<SongItem>) { mutableState.value=state.value.copy(queue=state.value.queue+songs) }
+    fun cycleBoothTheme() {
+        val themes = DjBoothTheme.entries
+        val next = (themes.indexOf(state.value.boothTheme) + 1) % themes.size
+        mutableState.value = state.value.copy(boothTheme = themes[next])
+    }
+    fun togglePartyLights() {
+        mutableState.value = state.value.copy(partyLightsEnabled = !state.value.partyLightsEnabled)
+    }
+    fun triggerHype(sound: HypeSound) = hypeSampler.trigger(sound, viewModelScope)
+    fun setHypeVolume(value: Float) {
+        val volume = value.coerceIn(0f, 1f)
+        hypeSampler.volume = volume
+        mutableState.value = state.value.copy(hypeVolume = volume)
+    }
+
+    override fun onCleared() {
+        hypeSampler.release()
+        super.onCleared()
+    }
+
 }

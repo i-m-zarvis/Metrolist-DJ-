@@ -2259,7 +2259,6 @@ private fun AppTitleWithUpdateWarning(
             )
         }
     }
-    Box(Modifier.fillMaxSize().zIndex(300f)) { DjVaultStartupSplash() }
 }
 
 private fun GitHubRelease.changelogSnippet(): String {
@@ -3047,4 +3046,5 @@ private fun DjOverlayHost(
             )
         }
     }
+    Box(Modifier.fillMaxSize().zIndex(300f)) { DjVaultStartupSplash() }
 }
