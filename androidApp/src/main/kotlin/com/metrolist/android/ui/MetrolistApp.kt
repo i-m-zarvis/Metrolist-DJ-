@@ -178,6 +178,7 @@ import com.metrolist.android.dj.DjDockBar
 import com.metrolist.android.dj.DjMixerNavigation
 import com.metrolist.android.dj.DjMixerViewModel
 import com.metrolist.android.dj.DjMixerScreen
+import com.metrolist.android.dj.DjVaultStartupSplash
 import com.metrolist.android.extensions.findActivity
 import com.metrolist.android.listentogether.AndroidListenTogetherManager
 import com.metrolist.android.locale.AppLocale
@@ -2258,6 +2259,7 @@ private fun AppTitleWithUpdateWarning(
             )
         }
     }
+    Box(Modifier.fillMaxSize().zIndex(300f)) { DjVaultStartupSplash() }
 }
 
 private fun GitHubRelease.changelogSnippet(): String {

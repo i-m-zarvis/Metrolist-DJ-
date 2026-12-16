@@ -5,11 +5,22 @@
 
 package com.metrolist.android.ui.screens.settings
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.metrolist.android.BuildConfig
 import com.metrolist.android.LocalMiniPlayerBottomInset
@@ -40,9 +51,24 @@ fun AndroidAboutScreen(
     val coroutineScope = rememberCoroutineScope()
     val youtubeMusicLabel = stringResource(Res.string.youtube_music)
 
+    Column(Modifier.fillMaxSize()) {
+        Box(
+            Modifier.fillMaxWidth()
+                .background(Color(0xFF080A0F), RoundedCornerShape(bottomStart = 18.dp, bottomEnd = 18.dp))
+                .statusBarsPadding()
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+        ) {
+            androidx.compose.material3.Text(
+                "DJvault · Developed by Aftab Khan for Party Lovers · Powered by Metrolist (GPL-3.0)",
+                color = Color(0xFFB9F7FF),
+                fontWeight = FontWeight.SemiBold,
+                style = androidx.compose.material3.MaterialTheme.typography.labelMedium,
+            )
+        }
+        Box(Modifier.weight(1f)) {
     AboutScreen(
         logo = painterResource(Res.drawable.logo),
-        appName = stringResource(Res.string.app_name),
+        appName = "DJvault",
         version = BuildConfig.VERSION_NAME,
         isDebug = BuildConfig.DEBUG,
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 24.dp),
@@ -72,4 +98,6 @@ fun AndroidAboutScreen(
                 }
             },
     )
+        }
+    }
 }
