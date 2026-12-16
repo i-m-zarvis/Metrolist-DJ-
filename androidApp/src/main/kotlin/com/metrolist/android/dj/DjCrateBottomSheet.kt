@@ -44,10 +44,13 @@ import kotlinx.coroutines.launch
         if (deckA) vm.loadA(song) else vm.loadB(song)
         if (targetDeck != null) onDismiss()
     }
-    fun queue(song: SongItem) {
-        vm.addToQueue(song)
+    fun flashQueued() {
         queuedFeedback = true
         scope.launch { delay(1000L); queuedFeedback = false }
+    }
+    fun queue(song: SongItem) {
+        vm.addToQueue(song)
+        flashQueued()
     }
 
     ModalBottomSheet(onDismissRequest = onDismiss, containerColor = Color(0xFF0B1019), contentColor = Color.White) {
@@ -87,7 +90,9 @@ import kotlinx.coroutines.launch
                                         Text(playlist.title, fontWeight = FontWeight.Bold, maxLines = 1)
                                         Text("${playlist.songCount} tracks", color = Color.LightGray, fontSize = 11.sp)
                                     }
-                                    TextButton(onClick = { vm.queuePlaylist(playlist.id); queuedFeedback = true }) { Text("QUEUE ALL", color = accent, fontSize = 10.sp) }
+                                    Box(Modifier.clip(RoundedCornerShape(6.dp)).background(Color(0xFF172231)).clickable { vm.queuePlaylist(playlist.id); flashQueued() }.padding(horizontal = 6.dp, vertical = 5.dp)) {
+                                        Text("QUEUE ALL", color = accent, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                                    }
                                 }
                             }
                         }
@@ -101,17 +106,17 @@ import kotlinx.coroutines.launch
                 }
                 else -> LazyColumn(Modifier.weight(1f, fill = false)) {
                     itemsIndexed(s.queue, key = { index, song -> "${song.id}_$index" }) { index, song ->
-                        Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
                             Text("${index + 1}.", color = Color.Gray, fontSize = 11.sp)
                             Column(Modifier.weight(1f).padding(start = 6.dp)) {
                                 Text(song.title, maxLines = 1, fontWeight = FontWeight.SemiBold)
                                 Text(song.artists.joinToString(", ") { it.name }, color = Color.LightGray, fontSize = 10.sp, maxLines = 1)
                             }
-                            TextButton(onClick = { if (index > 0) vm.moveQueueItem(index, index - 1) }) { Text("↑") }
-                            TextButton(onClick = { if (index < s.queue.lastIndex) vm.moveQueueItem(index, index + 1) }) { Text("↓") }
-                            TextButton(onClick = { load(song, true) }) { Text("[A]") }
-                            TextButton(onClick = { load(song, false) }) { Text("[B]") }
-                            TextButton(onClick = { vm.removeFromQueue(index) }) { Text("REMOVE", color = Color(0xFFFF7043), fontSize = 9.sp) }
+                            Box(Modifier.clip(RoundedCornerShape(6.dp)).background(Color(0xFF172231)).clickable { if (index > 0) vm.moveQueueItem(index, index - 1) }.padding(horizontal = 6.dp, vertical = 5.dp)) { Text("↑", fontSize = 10.sp) }
+                            Box(Modifier.clip(RoundedCornerShape(6.dp)).background(Color(0xFF172231)).clickable { if (index < s.queue.lastIndex) vm.moveQueueItem(index, index + 1) }.padding(horizontal = 6.dp, vertical = 5.dp)) { Text("↓", fontSize = 10.sp) }
+                            Box(Modifier.clip(RoundedCornerShape(6.dp)).background(Color(0xFF172231)).clickable { load(song, true) }.padding(horizontal = 6.dp, vertical = 5.dp)) { Text("[A]", color = accent, fontSize = 9.sp) }
+                            Box(Modifier.clip(RoundedCornerShape(6.dp)).background(Color(0xFF172231)).clickable { load(song, false) }.padding(horizontal = 6.dp, vertical = 5.dp)) { Text("[B]", color = accent, fontSize = 9.sp) }
+                            Box(Modifier.clip(RoundedCornerShape(6.dp)).background(Color(0xFF172231)).clickable { vm.removeFromQueue(index) }.padding(horizontal = 6.dp, vertical = 5.dp)) { Text("✕", color = Color(0xFFFF7043), fontSize = 10.sp) }
                         }
                     }
                 }
@@ -128,16 +133,16 @@ import kotlinx.coroutines.launch
         itemsIndexed(songs, key = { index, song -> "${song.id}_$index" }) { _, song ->
             Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
                 .clickable(enabled = targetDeck != null) { load(song, targetDeck == true) }
-                .padding(vertical = 5.dp, horizontal = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                .padding(vertical = 5.dp, horizontal = 2.dp), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
                 AsyncImage(model = song.thumbnail, contentDescription = null,
                     modifier = Modifier.size(40.dp).clip(RoundedCornerShape(7.dp)))
                 Column(Modifier.weight(1f).padding(horizontal = 8.dp)) {
                     Text(song.title, fontWeight = FontWeight.SemiBold, maxLines = 1, fontSize = 12.sp)
                     Text(song.artists.joinToString(", ") { it.name }, color = Color.LightGray, fontSize = 10.sp, maxLines = 1)
                 }
-                TextButton(onClick = { load(song, true) }, contentPadding = PaddingValues(horizontal = 2.dp)) { Text("[A]", color = accent, fontSize = 10.sp) }
-                TextButton(onClick = { load(song, false) }, contentPadding = PaddingValues(horizontal = 2.dp)) { Text("[B]", color = accent, fontSize = 10.sp) }
-                TextButton(onClick = { queue(song) }, contentPadding = PaddingValues(horizontal = 2.dp)) { Text("[+Q]", color = Color(0xFF64DCA0), fontSize = 10.sp) }
+                Box(Modifier.clip(RoundedCornerShape(6.dp)).background(Color(0xFF172231)).clickable { load(song, true) }.padding(horizontal = 6.dp, vertical = 5.dp)) { Text("[A]", color = accent, fontSize = 9.sp) }
+                Box(Modifier.clip(RoundedCornerShape(6.dp)).background(Color(0xFF172231)).clickable { load(song, false) }.padding(horizontal = 6.dp, vertical = 5.dp)) { Text("[B]", color = accent, fontSize = 9.sp) }
+                Box(Modifier.clip(RoundedCornerShape(6.dp)).background(Color(0xFF172231)).clickable { queue(song) }.padding(horizontal = 6.dp, vertical = 5.dp)) { Text("[+Q]", color = Color(0xFF64DCA0), fontSize = 9.sp) }
             }
         }
     }

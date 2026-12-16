@@ -15,6 +15,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -74,16 +75,16 @@ internal class DjMixerViewModel(
     init {
         mutableState.value = mutableState.value.copy(queue = DjMixerSession.pendingQueue.toList())
         viewModelScope.launch {
-            databaseDao.playlistsByNameAsc().collect { mutableState.value = mutableState.value.copy(playlists = it) }
+            databaseDao.playlistsByNameAsc().collect { rows -> mutableState.update { it.copy(playlists = rows) } }
         }
         viewModelScope.launch(Dispatchers.Default) {
             databaseDao.likedSongsByCreateDateAsc().collect { rows ->
-                mutableState.value = mutableState.value.copy(likedSongs = rows.map { it.toSongItem() }.asReversed().take(100))
+                mutableState.update { it.copy(likedSongs = rows.map { row -> row.toSongItem() }.asReversed().take(100)) }
             }
         }
         viewModelScope.launch(Dispatchers.Default) {
             databaseDao.downloadedSongsByCreateDateAsc().collect { rows ->
-                mutableState.value = mutableState.value.copy(downloadedSongs = rows.map { it.toSongItem() }.asReversed().take(100))
+                mutableState.update { it.copy(downloadedSongs = rows.map { row -> row.toSongItem() }.asReversed().take(100)) }
             }
         }
         viewModelScope.launch {
@@ -102,8 +103,9 @@ internal class DjMixerViewModel(
                 val now = System.currentTimeMillis()
                 val current = mutableState.value
                 val startedAt = current.setStartedAtMs ?: if (active) now else null
+                val da = engine.deckState(true)
+                val db = engine.deckState(false)
                 if (active || hadActivePlayback) {
-                    val da = engine.deckState(true); val db = engine.deckState(false)
                     mutableTelemetry.value = DjLiveTelemetry(
                         engine.deckA.currentPosition.coerceAtLeast(0L), engine.deckB.currentPosition.coerceAtLeast(0L),
                         engine.deckA.duration.coerceAtLeast(0L), engine.deckB.duration.coerceAtLeast(0L),
@@ -111,8 +113,8 @@ internal class DjMixerViewModel(
                         startedAt?.let { ((now-it).coerceAtLeast(0L)/1000L) } ?: 0L,
                     )
                 }
-                val nextA = engine.deckState(true).copy(waveform = EMPTY_DJ_WAVEFORM, level = 0f)
-                val nextB = engine.deckState(false).copy(waveform = EMPTY_DJ_WAVEFORM, level = 0f)
+                val nextA = da.copy(waveform = EMPTY_DJ_WAVEFORM, level = 0f)
+                val nextB = db.copy(waveform = EMPTY_DJ_WAVEFORM, level = 0f)
                 val latest = mutableState.value
                 val nextStartedAt = latest.setStartedAtMs ?: startedAt
                 val changed = latest.playingA != playingA || latest.playingB != playingB ||
@@ -132,18 +134,19 @@ internal class DjMixerViewModel(
         }
     }
 
-    private fun staticDeckState(isA: Boolean) = engine.deckState(isA).copy(waveform = EMPTY_DJ_WAVEFORM, level = 0f)
     private fun syncNow() {
         val now = System.currentTimeMillis()
         val current = mutableState.value
         val playingA = engine.deckA.isPlaying; val playingB = engine.deckB.isPlaying
         val startedAt = current.setStartedAtMs ?: if (playingA || playingB) now else null
+        val da = engine.deckState(true)
+        val db = engine.deckState(false)
         mutableState.value = current.copy(
             playingA = playingA, playingB = playingB, tempoA = engine.tempoA, tempoB = engine.tempoB,
             crossfader = engine.crossfader, masterVolume = engine.masterVolume, splitCueEnabled = engine.splitCueEnabled,
-            deckAState = staticDeckState(true), deckBState = staticDeckState(false), setStartedAtMs = startedAt,
+            deckAState = da.copy(waveform = EMPTY_DJ_WAVEFORM, level = 0f),
+            deckBState = db.copy(waveform = EMPTY_DJ_WAVEFORM, level = 0f), setStartedAtMs = startedAt,
         )
-        val da = engine.deckState(true); val db = engine.deckState(false)
         mutableTelemetry.value = DjLiveTelemetry(
             engine.deckA.currentPosition.coerceAtLeast(0L), engine.deckB.currentPosition.coerceAtLeast(0L),
             engine.deckA.duration.coerceAtLeast(0L), engine.deckB.duration.coerceAtLeast(0L),
@@ -154,7 +157,7 @@ internal class DjMixerViewModel(
     fun loadA(song: SongItem) = load(song, true)
     fun loadB(song: SongItem) = load(song, false)
     private fun load(song: SongItem, isA: Boolean) = viewModelScope.launch {
-        mutableState.value = if (isA) mutableState.value.copy(loadingA = true, error = null) else mutableState.value.copy(loadingB = true, error = null)
+        mutableState.update { current -> if (isA) current.copy(loadingA = true, error = null) else current.copy(loadingB = true, error = null) }
         mutableTelemetry.value = mutableTelemetry.value.copy(
             positionA = if (isA) 0L else mutableTelemetry.value.positionA,
             positionB = if (!isA) 0L else mutableTelemetry.value.positionB,
@@ -166,15 +169,22 @@ internal class DjMixerViewModel(
             levelB = if (!isA) 0f else mutableTelemetry.value.levelB,
         )
         runCatching { if (isA) engine.loadDeckA(song) else engine.loadDeckB(song) }.onSuccess {
-            mutableState.value = if (isA) mutableState.value.copy(deckASong = song, bpmA = null, error = null, tracksPlayedCount = mutableState.value.tracksPlayedCount + 1) else mutableState.value.copy(deckBSong = song, bpmB = null, error = null, tracksPlayedCount = mutableState.value.tracksPlayedCount + 1)
-            mutableState.value = if (isA) mutableState.value.copy(loadingA = false) else mutableState.value.copy(loadingB = false)
+            mutableState.update { current ->
+                if (isA) current.copy(deckASong = song, bpmA = null, error = null, loadingA = false, tracksPlayedCount = current.tracksPlayedCount + 1)
+                else current.copy(deckBSong = song, bpmB = null, error = null, loadingB = false, tracksPlayedCount = current.tracksPlayedCount + 1)
+            }
             syncNow()
             val savedBpm = engine.savedBpmFor(song.id)
             if (savedBpm != null) {
-                mutableState.value = if (isA) state.value.copy(bpmA = savedBpm) else state.value.copy(bpmB = savedBpm)
+                mutableState.update { current -> if (isA) current.copy(bpmA = savedBpm) else current.copy(bpmB = savedBpm) }
                 refreshEffectiveBpm(isA, savedBpm)
             } else startBpmLookup(song, isA)
-        }.onFailure { mutableState.value = if (isA) mutableState.value.copy(loadingA = false, error = it.message ?: "Deck failed to load") else mutableState.value.copy(loadingB = false, error = it.message ?: "Deck failed to load") }
+        }.onFailure { error ->
+            mutableState.update { current ->
+                if (isA) current.copy(loadingA = false, error = error.message ?: "Deck failed to load")
+                else current.copy(loadingB = false, error = error.message ?: "Deck failed to load")
+            }
+        }
     }
 
     private fun startBpmLookup(song: SongItem, isA: Boolean): Job {
@@ -238,7 +248,10 @@ internal class DjMixerViewModel(
     fun toggleSlipMode(isA: Boolean) { engine.setSlipMode(isA, !(if (isA) state.value.deckAState.slipMode else state.value.deckBState.slipMode)); syncNow() }
     fun beginSlip(isA: Boolean) = engine.beginSlipAction(isA)
     fun endSlip(isA: Boolean) = engine.endSlipAction(isA)
-    fun beatJump(isA: Boolean, beats: Float) = engine.beatJump(isA, engine.effectiveBpm(isA, if (isA) state.value.bpmA else state.value.bpmB), beats)
+    fun beatJump(isA: Boolean, beats: Float) {
+        engine.beatJump(isA, engine.effectiveBpm(isA, if (isA) state.value.bpmA else state.value.bpmB), beats)
+        syncNow()
+    }
     fun halveLoop(isA: Boolean) { engine.halveLoop(isA); syncNow() }
     fun doubleLoop(isA: Boolean) { engine.doubleLoop(isA); syncNow() }
     fun exitLoop(isA: Boolean) { engine.exitLoop(isA); engine.endSlipAction(isA); syncNow() }
@@ -246,7 +259,8 @@ internal class DjMixerViewModel(
     fun setTempoA(v: Float) { engine.setTempoA(v); refreshEffectiveBpm(true); syncNow() }
     fun setTempoB(v: Float) { engine.setTempoB(v); refreshEffectiveBpm(false); syncNow() }
     fun playA() { engine.togglePlayA(); syncNow() }; fun playB() { engine.togglePlayB(); syncNow() }
-    fun previewCueStart(isA:Boolean) = engine.previewCueStart(isA); fun previewCueRelease(isA:Boolean) = engine.previewCueRelease(isA)
+    fun previewCueStart(isA:Boolean) { engine.previewCueStart(isA); syncNow() }
+    fun previewCueRelease(isA:Boolean) { engine.previewCueRelease(isA); syncNow() }
     fun cueA() = engine.triggerCueA(); fun cueB() = engine.triggerCueB(); fun setCueA() = engine.setCueA(); fun setCueB() = engine.setCueB()
     fun tapBpm(isA:Boolean) {
         tapTempo.tap()?.let {
@@ -261,6 +275,7 @@ internal class DjMixerViewModel(
             refreshEffectiveBpm(true)
             refreshEffectiveBpm(false)
         }
+        syncNow()
     }
     fun syncDeck(isA:Boolean) {
         val myBaseBpm = if (isA) state.value.bpmA else state.value.bpmB
@@ -270,6 +285,7 @@ internal class DjMixerViewModel(
             refreshEffectiveBpm(isA, myBaseBpm)
             refreshEffectiveBpm(!isA, otherBaseBpm)
         }
+        syncNow()
     }
     fun nudgeBpm(isA:Boolean,delta:Float) { if(isA)engine.bendA(delta) else engine.bendB(delta) }
     fun toggleKeyLock(isA:Boolean) { engine.setKeyLock(isA, !(if(isA)state.value.deckAState.keyLock else state.value.deckBState.keyLock)); syncNow() }

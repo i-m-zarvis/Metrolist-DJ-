@@ -209,15 +209,24 @@ internal fun DjMixerScreen(onClose:()->Unit,viewModel:DjMixerViewModel=koinViewM
             }
             Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)) {
                 JogWheel(isA,accent,playing,tempo,song?.thumbnail,song==null,telemetryFlow,s.partyLightsEnabled,Modifier.size(112.dp),onEmptyTap={openCrate(isA)},onBend={if(isA)vm.bendA(it) else vm.bendB(it)},onEnd={if(isA)vm.bendA(0f) else vm.bendB(0f)},onScratch={if(isA)vm.seekA(it) else vm.seekB(it)},onScratchStart={vm.beginSlip(isA)},onScratchEnd={vm.endSlip(isA)})
-                Column(Modifier.weight(1f).clip(RoundedCornerShape(8.dp)).then(if(song==null) Modifier.drawBehind { drawRoundRect(color=accent.copy(alpha=.75f),style=Stroke(width=1.dp.toPx(),pathEffect=PathEffect.dashPathEffect(floatArrayOf(7.dp.toPx(),4.dp.toPx())))) } else Modifier).background(if(song==null)accent.copy(alpha=.08f) else Color.Transparent).clickable { openCrate(isA) }.padding(if(song==null)10.dp else 0.dp),verticalArrangement=Arrangement.spacedBy(3.dp)) {
-                    if(song==null) {
-                        Text("+ TAP TO LOAD DECK ${if(isA)"A" else "B"}",color=accent,fontWeight=FontWeight.Black,fontSize=12.sp)
-                        Text("SEARCH · LIKED · PLAYLISTS",color=Color.LightGray,fontSize=8.sp)
-                    } else {
-                        Text(song.title,color=Color.White,fontWeight=FontWeight.Bold,maxLines=1,overflow=androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-                        Text(song.artists.joinToString(", ") { it.name },color=Color.LightGray,fontSize=10.sp,maxLines=1,overflow=androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(3.dp)) {
+                    Column(
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp))
+                            .then(if(song==null) Modifier.drawBehind { drawRoundRect(color=accent.copy(alpha=.75f),style=Stroke(width=1.dp.toPx(),pathEffect=PathEffect.dashPathEffect(floatArrayOf(7.dp.toPx(),4.dp.toPx())))) } else Modifier)
+                            .background(if(song==null)accent.copy(alpha=.08f) else Color.Transparent)
+                            .clickable { openCrate(isA) }
+                            .padding(if(song==null)10.dp else 2.dp),
+                        verticalArrangement=Arrangement.spacedBy(3.dp)
+                    ) {
+                        if(song==null) {
+                            Text("+ TAP TO LOAD DECK ${if(isA)"A" else "B"}",color=accent,fontWeight=FontWeight.Black,fontSize=12.sp)
+                            Text("SEARCH · LIKED · PLAYLISTS",color=Color.LightGray,fontSize=8.sp)
+                        } else {
+                            Text(song.title,color=Color.White,fontWeight=FontWeight.Bold,maxLines=1,overflow=androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                            Text(song.artists.joinToString(", ") { it.name },color=Color.LightGray,fontSize=10.sp,maxLines=1,overflow=androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                        }
+                        if(loading) Text("LOADING...",color=accent,fontSize=9.sp,fontWeight=FontWeight.Black)
                     }
-                    if(loading) Text("LOADING...",color=accent,fontSize=9.sp,fontWeight=FontWeight.Black)
                     DeckWaveStrip(isA,accent,telemetryFlow,Modifier.fillMaxWidth().height(30.dp)){f->
                         val t=telemetryFlow.value; val duration=if(isA)t.durationA else t.durationB
                         if(duration>0)if(isA)vm.seekA((duration*f).toLong()) else vm.seekB((duration*f).toLong())
@@ -385,7 +394,7 @@ internal fun DjMixerScreen(onClose:()->Unit,viewModel:DjMixerViewModel=koinViewM
             drawCircle(accent.copy(.3f),r*.96f,style=Stroke(3.dp.toPx()))
             drawArc(accent.copy(alpha=if(playing)0.95f else 0.45f),-115f+rotation*.18f,105f,false,topLeft=Offset(center.x-r*.98f,center.y-r*.98f),size=androidx.compose.ui.geometry.Size(r*1.96f,r*1.96f),style=Stroke(2.dp.toPx(),cap=StrokeCap.Round))
         }
-        if(partyLightsEnabled&&playing) BassHaloOverlay(telemetryFlow,accent,Modifier.fillMaxSize())
+        if(partyLightsEnabled&&playing) BassHaloOverlay(isA,telemetryFlow,accent,Modifier.fillMaxSize())
         Box(Modifier.size(48.dp).clip(CircleShape).graphicsLayer{rotationZ=rotationState.floatValue},contentAlignment=Alignment.Center) {
             if(!artworkUrl.isNullOrBlank()) AsyncImage(model=artworkUrl,contentDescription=null,contentScale=ContentScale.Crop,modifier=Modifier.fillMaxSize())
             else Box(Modifier.fillMaxSize().background(Color(0xFF0B1019)),contentAlignment=Alignment.Center){Text("DJvault",color=Color.White,fontSize=7.sp,fontWeight=FontWeight.Black)}
@@ -393,11 +402,11 @@ internal fun DjMixerScreen(onClose:()->Unit,viewModel:DjMixerViewModel=koinViewM
         Canvas(Modifier.fillMaxSize()){val center=Offset(size.width/2f,size.height/2f);drawCircle(Color(0xFF05080D),3.dp.toPx(),center);drawCircle(Color.White,1.2.dp.toPx(),center);drawLine(Color.White.copy(alpha=.9f),Offset(center.x,center.y-size.minDimension*.31f),Offset(center.x,center.y-size.minDimension*.43f),1.5.dp.toPx(),StrokeCap.Round)}
     }
 }
-@Composable private fun BassHaloOverlay(telemetryFlow:StateFlow<DjLiveTelemetry>,accent:Color,modifier:Modifier) {
+@Composable private fun BassHaloOverlay(isA:Boolean,telemetryFlow:StateFlow<DjLiveTelemetry>,accent:Color,modifier:Modifier) {
     val t by telemetryFlow.collectAsState()
     Canvas(modifier) {
         val r=size.minDimension/2f
-        val level=((t.levelA+t.levelB)*.5f).coerceIn(0f,1f)
+        val level=(if(isA)t.levelA else t.levelB).coerceIn(0f,1f)
         drawCircle(accent.copy(alpha=.12f+level*.38f),r*.99f,style=Stroke(8.dp.toPx()))
         drawCircle(accent.copy(alpha=.30f+level*.62f),r*.96f,style=Stroke(2.5.dp.toPx()))
     }
