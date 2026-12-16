@@ -28,6 +28,7 @@ internal data class DjMixerState(
     val bpmA: Float? = null, val bpmB: Float? = null, val searchResults: List<SongItem> = emptyList(),
     val isSearching: Boolean = false, val playlists: List<Playlist> = emptyList(), val selectedPlaylist: String? = null,
     val playlistSongs: List<SongItem> = emptyList(), val error: String? = null,
+    val masterVolume: Float = 1f, val splitCueEnabled: Boolean = false,
 )
 
 internal class DjMixerViewModel(
@@ -67,6 +68,7 @@ internal class DjMixerViewModel(
                     durationA = engine.deckA.duration.coerceAtLeast(0L), durationB = engine.deckB.duration.coerceAtLeast(0L),
                     playingA = engine.deckA.isPlaying, playingB = engine.deckB.isPlaying, tempoA = engine.tempoA, tempoB = engine.tempoB,
                     crossfader = engine.crossfader, deckAState = engine.deckState(true), deckBState = engine.deckState(false),
+                    masterVolume = engine.masterVolume, splitCueEnabled = engine.splitCueEnabled,
                 )
                 delay(50L)
             }
@@ -78,7 +80,11 @@ internal class DjMixerViewModel(
     private fun load(song: SongItem, isA: Boolean) = viewModelScope.launch {
         runCatching { if (isA) engine.loadDeckA(song) else engine.loadDeckB(song) }.onSuccess {
             mutableState.value = if (isA) mutableState.value.copy(deckASong = song, bpmA = null, error = null) else mutableState.value.copy(deckBSong = song, bpmB = null, error = null)
-            startBpmLookup(song, isA)
+            val savedBpm = engine.savedBpmFor(song.id)
+            if (savedBpm != null) {
+                mutableState.value = if (isA) state.value.copy(bpmA = savedBpm) else state.value.copy(bpmB = savedBpm)
+                refreshEffectiveBpm(isA, savedBpm)
+            } else startBpmLookup(song, isA)
         }.onFailure { mutableState.value = mutableState.value.copy(error = it.message ?: "Deck failed to load") }
     }
 
@@ -90,6 +96,7 @@ internal class DjMixerViewModel(
             val remote = bpmLookup.lookupRemote(song.id, artist, song.title)
             if (remote != null) {
                 mutableState.value = if (isA) mutableState.value.copy(bpmA = remote) else mutableState.value.copy(bpmB = remote)
+                engine.saveTrackBpm(song.id, remote)
                 refreshEffectiveBpm(isA, remote)
                 return@launch
             }
@@ -100,6 +107,7 @@ internal class DjMixerViewModel(
             val fallback = withContext(Dispatchers.Default) { bpmLookup.estimateBpm(pcm) }
             if (fallback != null) {
                 mutableState.value = if (isA) mutableState.value.copy(bpmA = fallback) else mutableState.value.copy(bpmB = fallback)
+                engine.saveTrackBpm(song.id, fallback)
                 refreshEffectiveBpm(isA, fallback)
             }
         }
@@ -114,7 +122,34 @@ internal class DjMixerViewModel(
     fun seekA(v: Long) = engine.seekA(v); fun seekB(v: Long) = engine.seekB(v)
     fun bendA(v: Float) = engine.bendA(v); fun bendB(v: Float) = engine.bendB(v)
     fun hotCue(isA: Boolean, pad: Int) = engine.hotCue(isA, pad); fun clearHotCue(isA: Boolean, pad: Int) = engine.clearHotCue(isA, pad)
-    fun loop(isA: Boolean, beats: Int) = engine.toggleLoop(isA, engine.effectiveBpm(isA, if (isA) state.value.bpmA else state.value.bpmB), beats)
+    fun loop(isA: Boolean, beats: Int) {
+        val wasActive = if (isA) state.value.deckAState.activeLoopBeatsFloat > 0f else state.value.deckBState.activeLoopBeatsFloat > 0f
+        engine.toggleLoop(isA, engine.effectiveBpm(isA, if (isA) state.value.bpmA else state.value.bpmB), beats)
+        if (wasActive) engine.endSlipAction(isA) else engine.beginSlipAction(isA)
+    }
+    fun setChannelVolume(isA: Boolean, value: Float) = engine.setChannelVolume(isA, value)
+    fun setMasterVolume(value: Float) = engine.setMasterVolume(value)
+    fun toggleSplitCue() = engine.setSplitCue(!engine.splitCueEnabled)
+    fun togglePfl(isA: Boolean) = engine.setPfl(isA, !(if (isA) state.value.deckAState.pflEnabled else state.value.deckBState.pflEnabled))
+    fun toggleEqKill(isA: Boolean, band: Int) = engine.toggleEqKill(isA, band)
+    fun cyclePitchRange(isA: Boolean) {
+        val current = if (isA) state.value.deckAState.pitchRange else state.value.deckBState.pitchRange
+        val next = when (current) {
+            PitchRange.EIGHT -> PitchRange.SIXTEEN
+            PitchRange.SIXTEEN -> PitchRange.WIDE
+            PitchRange.WIDE -> PitchRange.EIGHT
+        }
+        engine.setPitchRange(isA, next)
+        refreshEffectiveBpm(isA)
+    }
+    fun setPitchNudge(isA: Boolean, direction: Int) = engine.setNudge(isA, direction)
+    fun toggleSlipMode(isA: Boolean) = engine.setSlipMode(isA, !(if (isA) state.value.deckAState.slipMode else state.value.deckBState.slipMode))
+    fun beginSlip(isA: Boolean) = engine.beginSlipAction(isA)
+    fun endSlip(isA: Boolean) = engine.endSlipAction(isA)
+    fun beatJump(isA: Boolean, beats: Float) = engine.beatJump(isA, engine.effectiveBpm(isA, if (isA) state.value.bpmA else state.value.bpmB), beats)
+    fun halveLoop(isA: Boolean) = engine.halveLoop(isA)
+    fun doubleLoop(isA: Boolean) = engine.doubleLoop(isA)
+    fun exitLoop(isA: Boolean) { engine.exitLoop(isA); engine.endSlipAction(isA) }
     fun stopDecks() { autoMix.stop(); engine.stopDecks(); mutableState.value = mutableState.value.copy(deckASong=null,deckBSong=null,playingA=false,playingB=false,queue=state.value.queue,autoMixEnabled=false,bpmA=null,bpmB=null,deckAState=DeckState(),deckBState=DeckState()) }
     fun setTempoA(v: Float) { engine.setTempoA(v); refreshEffectiveBpm(true) }
     fun setTempoB(v: Float) { engine.setTempoB(v); refreshEffectiveBpm(false) }
@@ -126,6 +161,8 @@ internal class DjMixerViewModel(
             tappedBpm = it
             val bpm = it.toFloat()
             mutableState.value = if (isA) state.value.copy(bpmA = bpm) else state.value.copy(bpmB = bpm)
+            val loadedSong = if (isA) state.value.deckASong else state.value.deckBSong
+            if (loadedSong != null) engine.saveTrackBpm(loadedSong.id, bpm)
             refreshEffectiveBpm(isA, bpm)
             if (isA && state.value.bpmB != null) engine.syncDeck(false, state.value.bpmB!!.toDouble(), it)
             else if (!isA && state.value.bpmA != null) engine.syncDeck(true, state.value.bpmA!!.toDouble(), it)
@@ -172,6 +209,7 @@ internal class DjMixerViewModel(
                 val artist = next.artists.joinToString(", ") { it.name }
                 val remoteBpm = bpmLookup.lookupRemote(next.id, artist, next.title)
                 if (remoteBpm != null) {
+                    engine.saveTrackBpm(next.id, remoteBpm)
                     mutableState.value = if (incomingA) state.value.copy(bpmA = remoteBpm) else state.value.copy(bpmB = remoteBpm)
                     refreshEffectiveBpm(incomingA, remoteBpm)
                 }

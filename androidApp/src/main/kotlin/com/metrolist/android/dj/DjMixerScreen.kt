@@ -131,41 +131,72 @@ internal fun DjMixerScreen(onClose:()->Unit,viewModel:DjMixerViewModel=koinViewM
     val playing=if(isA)s.playingA else s.playingB; val tempo=if(isA)s.tempoA else s.tempoB
     val bpm=if(isA)s.bpmA else s.bpmB; val ds=if(isA)s.deckAState else s.deckBState
     val progress=if(dur>0)pos.toFloat()/dur else 0f
+    var showRemaining by remember(isA) { mutableStateOf(false) }
+    var padMode by remember(isA) { mutableStateOf("CUES") }
+    val remaining=(dur-pos).coerceAtLeast(0L)
+    val timerMs=if(showRemaining && dur>0)remaining else pos
+    val timerText=(if(showRemaining && dur>0)"-" else "")+String.format("%02d:%02d",timerMs/60_000L,(timerMs/1000L)%60L)
+    val warning=dur>0L && (dur-pos) in 1L..30_000L && playing
     Card(Modifier.fillMaxWidth(),shape=RoundedCornerShape(14.dp),colors=CardDefaults.cardColors(containerColor=Plate)) {
         Column(Modifier.padding(10.dp),verticalArrangement=Arrangement.spacedBy(7.dp)) {
-            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween) { Text(if(isA)"DECK A" else "DECK B",color=accent,fontWeight=FontWeight.Black); Text(if(playing)"PLAYING" else "STANDBY",color=if(playing)Green else Color.Gray,fontSize=10.sp) }
+            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(5.dp),verticalAlignment=Alignment.CenterVertically) {
+                Text(if(isA)"DECK A" else "DECK B",color=accent,fontWeight=FontWeight.Black)
+                Text(if(playing)"PLAYING" else "STANDBY",color=if(playing)Green else Color.Gray,fontSize=9.sp)
+                Spacer(Modifier.weight(1f))
+                Box(Modifier.clip(RoundedCornerShape(6.dp)).background(if(warning)Coral.copy(.22f) else Color(0xFF090D14)).clickable { showRemaining=!showRemaining }.padding(horizontal=7.dp,vertical=5.dp)) { Text(timerText,color=if(warning)Coral else Color.White,fontSize=10.sp,fontWeight=FontWeight.Bold) }
+                MiniChip("SLIP",ds.slipMode,accent){vm.toggleSlipMode(isA)}
+                MiniChip("PFL",ds.pflEnabled,Green){vm.togglePfl(isA)}
+            }
             Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)) {
-                JogWheel(accent,playing,tempo,Modifier.size(112.dp),onBend={if(isA)vm.bendA(it) else vm.bendB(it)},onEnd={if(isA)vm.bendA(0f) else vm.bendB(0f)},onScratch={if(isA)vm.seekA(it) else vm.seekB(it)},duration=dur,position=pos)
-                Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(4.dp)) {
+                JogWheel(accent,playing,tempo,Modifier.size(112.dp),onBend={if(isA)vm.bendA(it) else vm.bendB(it)},onEnd={if(isA)vm.bendA(0f) else vm.bendB(0f)},onScratch={if(isA)vm.seekA(it) else vm.seekB(it)},onScratchStart={vm.beginSlip(isA)},onScratchEnd={vm.endSlip(isA)},duration=dur,position=pos)
+                Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(3.dp)) {
                     Text(song?.title ?: "NO TRACK LOADED",color=Color.White,fontWeight=FontWeight.Bold,maxLines=2)
-                    WaveStrip(progress,accent,ds.waveform,Modifier.fillMaxWidth().height(32.dp)){f->if(dur>0)if(isA)vm.seekA((dur*f).toLong()) else vm.seekB((dur*f).toLong())}
-                    Row(verticalAlignment=Alignment.CenterVertically) { Text("BPM ${bpm?.let{"%.1f".format(it)} ?: "--.-"}",color=accent,fontWeight=FontWeight.Bold); TextButton(onClick={vm.tapBpm(isA)}){Text("TAP TEMPO")}; TextButton(onClick={vm.syncDeck(isA)}){Text("SYNC")} }
-                    Row(verticalAlignment=Alignment.CenterVertically) { Pill("KEY",ds.keyLock,{vm.toggleKeyLock(isA)}); Text("PITCH ${"%.2f".format(tempo)}x",color=Color.LightGray,fontSize=10.sp) }
-                    Slider(value=tempo,onValueChange={if(isA)vm.setTempoA(it) else vm.setTempoB(it)},valueRange=.8f..1.2f)
-                    TextButton(onClick={if(isA)vm.setTempoA(1f) else vm.setTempoB(1f)}){Text("PITCH RESET")}
+                    WaveStrip(progress,accent,ds.waveform,Modifier.fillMaxWidth().height(30.dp)){f->if(dur>0)if(isA)vm.seekA((dur*f).toLong()) else vm.seekB((dur*f).toLong())}
+                    Row(verticalAlignment=Alignment.CenterVertically) {
+                        Text("BPM ${bpm?.let{"%.1f".format(it)} ?: "--.-"}",color=accent,fontWeight=FontWeight.Bold,fontSize=11.sp)
+                        TextButton(onClick={vm.tapBpm(isA)}){Text("TAP",fontSize=9.sp)}
+                        TextButton(onClick={vm.syncDeck(isA)}){Text("SYNC",fontSize=9.sp)}
+                    }
+                    Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(4.dp)) {
+                        Pill("KEY",ds.keyLock,{vm.toggleKeyLock(isA)})
+                        Text("PITCH ${"%.2f".format(tempo)}x",color=Color.LightGray,fontSize=10.sp)
+                        MiniChip(ds.pitchRange.label,true,accent){vm.cyclePitchRange(isA)}
+                    }
+                    Slider(value=tempo,onValueChange={if(isA)vm.setTempoA(it) else vm.setTempoB(it)},valueRange=(1f-ds.pitchRange.maxDelta)..(1f+ds.pitchRange.maxDelta))
+                    Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(5.dp)) {
+                        TextButton(onClick={if(isA)vm.setTempoA(1f) else vm.setTempoB(1f)}){Text("PITCH RESET",fontSize=9.sp)}
+                        listOf(-1,1).forEach { dir -> Box(Modifier.size(30.dp,28.dp).clip(RoundedCornerShape(6.dp)).background(Color(0xFF090D14)).pointerInput(isA,dir){detectTapGestures(onPress={vm.setPitchNudge(isA,dir);tryAwaitRelease();vm.setPitchNudge(isA,0)})},contentAlignment=Alignment.Center){Text(if(dir<0)"-" else "+",color=accent,fontWeight=FontWeight.Bold)} }
+                    }
                 }
             }
-            if (panel == DjPanelTab.MIX) {
-                Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceEvenly) {
+            if(panel==DjPanelTab.MIX) {
+                Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceEvenly,verticalAlignment=Alignment.Top) {
                     listOf("HIGH","MID","LOW","FILTER").forEach { name ->
                         val value=when(name){"HIGH"->ds.highEq;"MID"->ds.midEq;"LOW"->ds.lowEq;else->ds.filter}
                         val range=when(name){"LOW"->-24f..6f;"MID","HIGH"->-18f..6f;else->-1f..1f}
-                        RotaryKnob(name,value,accent,Modifier.size(62.dp),range.start,range.endInclusive) { v -> when(name){"HIGH"->vm.setHighEq(isA,v);"MID"->vm.setMidEq(isA,v);"LOW"->vm.setLowEq(isA,v);else->vm.setFilter(isA,v)} }
+                        val killed=when(name){"LOW"->ds.killLow;"MID"->ds.killMid;"HIGH"->ds.killHigh;else->false}
+                        Column(Modifier.weight(1f),horizontalAlignment=Alignment.CenterHorizontally) {
+                            RotaryKnob(name,value,if(killed)Color.Gray else accent,Modifier.size(62.dp),range.start,range.endInclusive){v->when(name){"HIGH"->vm.setHighEq(isA,v);"MID"->vm.setMidEq(isA,v);"LOW"->vm.setLowEq(isA,v);else->vm.setFilter(isA,v)}}
+                            if(name!="FILTER")MiniChip("KILL",killed,if(killed)Coral else Color.LightGray){vm.toggleEqKill(isA,when(name){"LOW"->0;"MID"->1;else->2})}
+                        }
                     }
                 }
-            } else if (panel == DjPanelTab.FX) {
-                StereoFxRack(isA, ds, vm, accent)
-            }
+            } else if(panel==DjPanelTab.FX) StereoFxRack(isA,ds,vm,accent)
             Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(6.dp),verticalAlignment=Alignment.CenterVertically) {
                 Button(onClick={if(isA)vm.playA() else vm.playB()},modifier=Modifier.weight(1f)){Text(if(playing)"PAUSE" else "PLAY")}
-                Box(Modifier.weight(1f).height(44.dp).clip(RoundedCornerShape(8.dp)).background(accent.copy(.18f)).pointerInput(isA){detectTapGestures(onPress={vm.previewCueStart(isA); tryAwaitRelease(); vm.previewCueRelease(isA)})},contentAlignment=Alignment.Center){Text("CUE",color=accent,fontWeight=FontWeight.Bold)}
+                Box(Modifier.weight(1f).height(42.dp).clip(RoundedCornerShape(8.dp)).background(accent.copy(.18f)).pointerInput(isA){detectTapGestures(onPress={vm.previewCueStart(isA);tryAwaitRelease();vm.previewCueRelease(isA)})},contentAlignment=Alignment.Center){Text("CUE",color=accent,fontWeight=FontWeight.Bold)}
                 TextButton(onClick={if(isA)vm.setCueA() else vm.setCueB()}){Text("SET CUE")}
             }
-            if (panel == DjPanelTab.MIX) {
-                Row(horizontalArrangement=Arrangement.spacedBy(5.dp)) {
-                    repeat(2){pad->Pad("CUE ${pad+1}",accent,Modifier.weight(1f),{vm.hotCue(isA,pad)},{vm.clearHotCue(isA,pad)},ds.hotCuesActive.getOrElse(pad){false})}
-                    Pad("LOOP 4",accent,Modifier.weight(1f),{vm.loop(isA,4)},{},ds.activeLoopBeats==4)
-                    Pad("LOOP 8",accent,Modifier.weight(1f),{vm.loop(isA,8)},{},ds.activeLoopBeats==8)
+            if(panel==DjPanelTab.MIX) {
+                Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(4.dp)){listOf("CUES","LOOP","JUMP").forEach{mode->MiniChip(mode,padMode==mode,accent){padMode=mode}}}
+                when(padMode) {
+                    "CUES" -> Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(5.dp)){val colors=listOf(Cyan,Green,Color(0xFFFFC107),Color(0xFFE040FB));repeat(4){pad->Pad("CUE ${pad+1}",colors[pad],Modifier.weight(1f),{vm.hotCue(isA,pad)},{vm.clearHotCue(isA,pad)},ds.hotCuesActive.getOrElse(pad){false})}}
+                    "LOOP" -> Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(4.dp)) {
+                        val active=ds.activeLoopBeatsFloat
+                        val activeLabel=when(active){0f->"";0.25f->"1/4";0.5f->"1/2";1f->"1";2f->"2";4f->"4";8f->"8";16f->"16";else->"${active}B"}
+                        listOf("4B","8B","1/2x","2x","EXIT").forEach{label->MiniChip(if(active>0f&&(label=="4B"||label=="8B"))"${label} · ${activeLabel}" else label,active>0f&&((label=="4B"&&active==4f)||(label=="8B"&&active==8f)),accent){when(label){"4B"->vm.loop(isA,4);"8B"->vm.loop(isA,8);"1/2x"->vm.halveLoop(isA);"2x"->vm.doubleLoop(isA);else->vm.exitLoop(isA)}}}
+                    }
+                    "JUMP" -> Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(5.dp)){listOf(-4f,-1f,1f,4f).forEach{beats->MiniChip(if(beats>0)"+${beats.toInt()}" else beats.toInt().toString(),false,accent){vm.beatJump(isA,beats)}}}
                 }
             }
         }
@@ -259,22 +290,25 @@ internal fun DjMixerScreen(onClose:()->Unit,viewModel:DjMixerViewModel=koinViewM
     Box(modifier.clip(RoundedCornerShape(7.dp)).background(if(active)accent.copy(.32f) else accent.copy(.12f)).pointerInput(label){detectTapGestures(onTap={onTap()},onLongPress={onLong()})}.padding(vertical=12.dp),contentAlignment=Alignment.Center){Text(label,color=accent,fontSize=9.sp,fontWeight=FontWeight.Bold)}
 }
 
-@Composable private fun JogWheel(accent:Color,playing:Boolean,tempo:Float,modifier:Modifier,onBend:(Float)->Unit,onEnd:()->Unit,onScratch:(Long)->Unit,duration:Long,position:Long) {
+@Composable private fun JogWheel(accent:Color,playing:Boolean,tempo:Float,modifier:Modifier,onBend:(Float)->Unit,onEnd:()->Unit,onScratch:(Long)->Unit,onScratchStart:()->Unit,onScratchEnd:()->Unit,duration:Long,position:Long) {
     var rotation by remember { mutableFloatStateOf(0f) }
-    LaunchedEffect(playing,tempo) { var last=0L; while(isActive){ withFrameNanos { now -> if(last!=0L && playing) rotation=(rotation+(now-last)/1_000_000_000f*200f*tempo)%360f; last=now } } }
-    val curDuration by rememberUpdatedState(duration)
-    val curPosition by rememberUpdatedState(position)
-    Canvas(modifier.pointerInput(Unit){detectDragGestures(onDrag={change,drag->
-        val edge=(change.position-Offset(size.width/2f,size.height/2f)).let{it.getDistance()>minOf(size.width,size.height)*.38f}
-        if(edge)onBend(drag.x/size.width*.035f) else if(curDuration>0)onScratch((curPosition+drag.x/size.width*curDuration*.1f).toLong().coerceIn(0L,curDuration))
-    },onDragEnd=onEnd,onDragCancel=onEnd)}) {
-        val r=size.minDimension/2; val c=Offset(size.width/2,size.height/2)
-        drawCircle(Color(0xFF030508),r); drawCircle(Color(0xFF242B36),r*.91f)
+    LaunchedEffect(playing,tempo){var last=0L;while(isActive){withFrameNanos{now->if(last!=0L&&playing)rotation=(rotation+(now-last)/1_000_000_000f*200f*tempo)%360f;last=now}}}
+    val curDuration by rememberUpdatedState(duration);val curPosition by rememberUpdatedState(position)
+    val scratchStart by rememberUpdatedState(onScratchStart);val scratchEnd by rememberUpdatedState(onScratchEnd)
+    val bend by rememberUpdatedState(onBend);val bendEnd by rememberUpdatedState(onEnd);val scratch by rememberUpdatedState(onScratch)
+    Canvas(modifier.pointerInput(Unit){
+        var scratching=false
+        detectDragGestures(onDragStart={point->scratching=(point-Offset(size.width/2f,size.height/2f)).getDistance()<=minOf(size.width,size.height)*.38f;if(scratching)scratchStart()},
+            onDrag={change,drag->val edge=(change.position-Offset(size.width/2f,size.height/2f)).getDistance()>minOf(size.width,size.height)*.38f;if(edge)bend(drag.x/size.width*.035f) else if(curDuration>0)scratch((curPosition+drag.x/size.width*curDuration*.1f).toLong().coerceIn(0L,curDuration))},
+            onDragEnd={if(scratching)scratchEnd();bendEnd()},onDragCancel={if(scratching)scratchEnd();bendEnd()})
+    }){
+        val r=size.minDimension/2;val c=Offset(size.width/2,size.height/2)
+        drawCircle(Color(0xFF030508),r);drawCircle(Color(0xFF242B36),r*.91f)
         for(i in 0 until 64){val a=(i*360f/64+rotation)*PI.toFloat()/180f;drawLine(Color(0xFF59616D),Offset(c.x+cos(a)*r*.65f,c.y+sin(a)*r*.65f),Offset(c.x+cos(a)*r*.86f,c.y+sin(a)*r*.86f),1.dp.toPx())}
-        drawCircle(accent.copy(.3f),r*.96f,style=Stroke(3.dp.toPx())); drawCircle(Color(0xFF101722),r*.42f);drawCircle(accent,r*.38f,style=Stroke(2.dp.toPx()))
-        drawLine(Color.White,Offset(c.x,c.y-r*.7f),Offset(c.x,c.y-r*.93f),2.dp.toPx())
+        drawCircle(accent.copy(.3f),r*.96f,style=Stroke(3.dp.toPx()));drawCircle(Color(0xFF101722),r*.42f);drawCircle(accent,r*.38f,style=Stroke(2.dp.toPx()));drawLine(Color.White,Offset(c.x,c.y-r*.7f),Offset(c.x,c.y-r*.93f),2.dp.toPx())
     }
 }
+
 
 @Composable private fun WaveStrip(progress:Float,accent:Color,waveform:FloatArray,modifier:Modifier,onSeek:(Float)->Unit) {
     Canvas(modifier.pointerInput(Unit){detectTapGestures{onSeek((it.x/size.width).coerceIn(0f,1f))}}.pointerInput(Unit){detectDragGestures{change,_->onSeek((change.position.x/size.width).coerceIn(0f,1f))}}){
@@ -305,19 +339,21 @@ internal fun DjMixerScreen(onClose:()->Unit,viewModel:DjMixerViewModel=koinViewM
 
 @Composable private fun MixerSurface(s:DjMixerState,vm:DjMixerViewModel,panel:DjPanelTab,onOpenCrate:()->Unit) {
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Plate).padding(10.dp),verticalArrangement=Arrangement.spacedBy(6.dp)) {
-        Text("MASTER MIXER",color=Green,fontWeight=FontWeight.Black); Text("CROSSFADER · A  |  B",color=Color.LightGray,fontSize=10.sp)
+        Text("MASTER MIXER",color=Green,fontWeight=FontWeight.Black)
+        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)){
+            MixerFader("CH A",s.deckAState.channelVolume,Cyan,Modifier.weight(1f)){vm.setChannelVolume(true,it)}
+            MixerFader("CH B",s.deckBState.channelVolume,Coral,Modifier.weight(1f)){vm.setChannelVolume(false,it)}
+            MixerFader("MASTER",s.masterVolume,Green,Modifier.weight(1f)){vm.setMasterVolume(it)}
+        }
+        Text("CROSSFADER · A  |  B",color=Color.LightGray,fontSize=10.sp)
         val haptic=LocalHapticFeedback.current
         Slider(value=s.crossfader,onValueChange={v->vm.setCrossfader(v);if(kotlin.math.abs(v)<0.025f)haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)},valueRange=-1f..1f)
         Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically){Text("BLEND");Switch(checked=s.cutCurve,onCheckedChange=vm::setCutCurve);Text("CUT")}
-        if(panel==DjPanelTab.AUTO_MIX) {
-            Divider(color=Color(0xFF303B4A))
-            Text("AUTO-MIX",color=Green,fontWeight=FontWeight.Black)
-            Row(Modifier.fillMaxWidth()) {
-                Pill(if(s.autoMixEnabled)"AUTO-MIX ON" else "AUTO-MIX OFF",s.autoMixEnabled,{vm.toggleAutoMix()})
-            }
-            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(4.dp)) {
-                AutoMixDuration.entries.forEach { d -> Pill("${d.seconds}s",s.autoMixDuration==d,{vm.setAutoMixDuration(d)}) }
-            }
+        MiniChip("SPLIT CUE · L:PFL | R:MST",s.splitCueEnabled,Cyan,Modifier.fillMaxWidth()){vm.toggleSplitCue()}
+        if(panel==DjPanelTab.AUTO_MIX){
+            Divider(color=Color(0xFF303B4A));Text("AUTO-MIX",color=Green,fontWeight=FontWeight.Black)
+            Row(Modifier.fillMaxWidth()){Pill(if(s.autoMixEnabled)"AUTO-MIX ON" else "AUTO-MIX OFF",s.autoMixEnabled,{vm.toggleAutoMix()})}
+            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(4.dp)){AutoMixDuration.entries.forEach{d->Pill("${d.seconds}s",s.autoMixDuration==d,{vm.setAutoMixDuration(d)})}}
             Pill("BASS SWAP",s.autoBassSwap,{vm.toggleAutoBassSwap()})
             Text("NEXT TRACK",color=Color.LightGray,fontSize=9.sp,fontWeight=FontWeight.Bold)
             Text(s.queue.firstOrNull()?.title ?: "QUEUE EMPTY",color=Color.White,fontWeight=FontWeight.SemiBold,maxLines=2)
@@ -326,7 +362,16 @@ internal fun DjMixerScreen(onClose:()->Unit,viewModel:DjMixerViewModel=koinViewM
         }
     }
 }
-
+@Composable private fun MixerFader(label:String,value:Float,color:Color,modifier:Modifier,onChange:(Float)->Unit){
+    Column(modifier,horizontalAlignment=Alignment.CenterHorizontally){
+        Text("${(value*100).toInt()}%",color=color,fontSize=10.sp,fontWeight=FontWeight.Bold)
+        Slider(value=value,onValueChange=onChange,modifier=Modifier.fillMaxWidth(),valueRange=0f..1f,colors=SliderDefaults.colors(thumbColor=color,activeTrackColor=color,inactiveTrackColor=color.copy(alpha=.2f)))
+        Text(label,color=Color.LightGray,fontSize=9.sp,fontWeight=FontWeight.Bold)
+    }
+}
+@Composable private fun MiniChip(label:String,active:Boolean,color:Color,modifier:Modifier=Modifier,onClick:()->Unit){
+    Box(modifier.clip(RoundedCornerShape(6.dp)).background(if(active)color.copy(.2f) else Color(0xFF090D14)).clickable(onClick=onClick).padding(horizontal=7.dp,vertical=5.dp),contentAlignment=Alignment.Center){Text(label,color=if(active)color else Color.LightGray,fontSize=8.sp,fontWeight=FontWeight.Bold,maxLines=1)}
+}
 internal object DjMixerNavigation { const val routeKey="dj_mixer"; var isOpen by mutableStateOf(true); private set; fun open(){isOpen=true};fun close(){isOpen=false} }
 internal object DjMixerSession {
     var pendingDeckA:com.metrolist.shared.model.SongItem?=null; var pendingDeckB:com.metrolist.shared.model.SongItem?=null
