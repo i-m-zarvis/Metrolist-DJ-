@@ -322,7 +322,7 @@ android {
             isMinifyEnabled = true
             isShrinkResources = true
             ndk.debugSymbolLevel = "FULL"
-            manifestPlaceholders["appLabel"] = "@string/djvault_app_name"
+            manifestPlaceholders["appLabel"] = "DJvault"
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro",
@@ -339,7 +339,7 @@ android {
         }
         debug {
             applicationIdSuffix = ".debug"
-            manifestPlaceholders["appLabel"] = "@string/djvault_app_name_debug"
+            manifestPlaceholders["appLabel"] = "DJvault Debug"
         }
     }
 
